@@ -1,0 +1,20 @@
+node_modules
+dist
+out
+coverage
+.DS_Store
+.eslintcache
+*.log*
+
+# packwiz and its generated license list are built or provided locally
+# (npm run fetch-packwiz), never committed.
+/packwiz.exe
+/packwiz
+/packwiz-licenses.txt
+
+# Local Claude Code settings.
+.claude/
+
+# Guard against a modpack being initialised in the project root by accident.
+/pack.toml
+/index.toml

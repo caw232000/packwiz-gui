@@ -1,0 +1,9 @@
+# Keep line endings LF in the repository and working tree on every platform.
+# Windows machines and CI runners check out with core.autocrlf=true, which
+# otherwise converts every file to CRLF and fills lint with Prettier warnings.
+* text=auto eol=lf
+
+# Binary files are never normalised.
+*.png binary
+*.ico binary
+*.exe binary

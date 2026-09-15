@@ -1,0 +1,57 @@
+{
+  "name": "packwiz-gui",
+  "version": "1.0.0",
+  "description": "A modern GUI for the packwiz Minecraft modpack tool",
+  "private": true,
+  "license": "MIT",
+  "author": "caw232000",
+  "homepage": "https://github.com/caw232000/packwiz-gui",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caw232000/packwiz-gui.git"
+  },
+  "bugs": {
+    "url": "https://github.com/caw232000/packwiz-gui/issues"
+  },
+  "main": "./out/main/index.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "lint": "eslint --cache .",
+    "start": "electron-vite preview",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "postinstall": "electron-builder install-app-deps",
+    "build:unpack": "npm run build && electron-builder --dir",
+    "build:win": "npm run build && node scripts/fetch-packwiz.mjs && electron-builder --win",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fetch-packwiz": "node scripts/fetch-packwiz.mjs",
+    "icon": "node scripts/generate-icon.mjs"
+  },
+  "dependencies": {
+    "@electron-toolkit/utils": "^4.0.0",
+    "@iarna/toml": "^2.2.5",
+    "simple-git": "^3.33.0"
+  },
+  "devDependencies": {
+    "@electron-toolkit/eslint-config": "^2.1.0",
+    "@electron-toolkit/eslint-config-prettier": "^3.0.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "electron": "^39.2.6",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^5.0.0",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "lucide-react": "^1.45.0",
+    "prettier": "^3.7.4",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "vite": "^7.2.6",
+    "vitest": "^4.1.11"
+  }
+}

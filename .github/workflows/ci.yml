@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # The app ships for Windows, so that is where it is verified.
+    runs-on: windows-latest
+    env:
+      # Lint, tests and the Vite build never launch Electron itself.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      # Actions are pinned to commit SHAs; Dependabot keeps them up to date.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Lint gates the build: it is what catches undefined components, which
+      # Vite compiles without complaint.
+      - run: npm run lint
+
+      - run: npm test
+
+      - run: npm run build

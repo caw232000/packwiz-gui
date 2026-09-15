@@ -1,0 +1,40 @@
+appId: io.github.caw232000.packwizgui
+productName: PackWiz GUI
+copyright: Copyright (c) 2026 caw232000
+directories:
+  buildResources: build
+# An allowlist, not exclusions. By default electron-builder packs everything in
+# the project root, which once shipped stray local files - a test modpack and
+# editor settings - inside app.asar. Production node_modules are still added
+# automatically.
+files:
+  - out/**/*
+  - resources/**/*
+  - package.json
+asarUnpack:
+  - resources/**
+# License texts, next to the app where users can read them.
+extraResources:
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  - from: out/renderer/THIRD_PARTY_LICENSES.txt
+    to: THIRD_PARTY_LICENSES.txt
+# Windows is the only platform that is built and released. The macOS and Linux
+# targets were removed: they were never tested and could not bundle packwiz.
+win:
+  executableName: PackWizGUI
+  # packwiz and the licenses of the Go modules compiled into it. npm run
+  # build:win provides both first (scripts/fetch-packwiz.mjs).
+  extraResources:
+    - from: packwiz.exe
+      to: packwiz.exe
+    - from: packwiz-licenses.txt
+      to: packwiz-licenses.txt
+  target:
+    - portable
+portable:
+  # No spaces: GitHub renames spaces in release assets to dots.
+  artifactName: PackWiz-GUI-Portable-${version}.${ext}
+npmRebuild: false

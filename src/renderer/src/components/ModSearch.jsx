@@ -1,0 +1,841 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+import ModPreview from './ModPreview'
+import ErrorBoundary from './ErrorBoundary'
+import { useEscapeKey, useFocusTrap } from '../lib/hooks'
+import { contentSourceOf } from '../../../shared/contentSources'
+import {
+  Package,
+  Eye,
+  Search,
+  RefreshCw,
+  Download,
+  Check,
+  AlertTriangle,
+  X,
+  ChevronDown,
+  ChevronRight,
+  Link as LinkIcon
+} from 'lucide-react'
+
+const SORTS = [
+  { value: 'relevance', label: 'Relevance' },
+  { value: 'downloads', label: 'Downloads' },
+  { value: 'updated', label: 'Recently updated' },
+  { value: 'follows', label: 'Followers' }
+]
+
+const compactNumber = (n) => {
+  if (n == null) return '—'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
+  return String(n)
+}
+
+const isUrl = (text) => /^https?:\/\//i.test(text.trim())
+
+/**
+ * Modrinth search with a per-result version picker. CurseForge has no key-free
+ * search API, so CurseForge links are handled through the URL path instead.
+ */
+export default function ModSearch({ installedSlugs, onAdded, onClose }) {
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState('relevance')
+  const [results, setResults] = useState([])
+  const [totalHits, setTotalHits] = useState(0)
+  const [searching, setSearching] = useState(false)
+  const [error, setError] = useState(null)
+  const [context, setContext] = useState({ mcVersion: null, loader: null })
+
+  // Per-project version state, loaded only when a row is expanded.
+  const [expanded, setExpanded] = useState(null)
+  const [versions, setVersions] = useState({})
+  const [chosenVersion, setChosenVersion] = useState({})
+  const [adding, setAdding] = useState(null)
+  const [justAdded, setJustAdded] = useState([])
+
+  // Dependency consent: packwiz installs required dependencies itself, and we
+  // pass -y, so without this the user would get extra mods with no warning.
+  const [pendingAdd, setPendingAdd] = useState(null)
+  const [lastAdded, setLastAdded] = useState(null)
+
+  // Project being previewed, so a mod can be judged before adding it.
+  const [preview, setPreview] = useState(null)
+  const gateRef = useFocusTrap(!!pendingAdd)
+
+  // Guards against an older in-flight search overwriting a newer one.
+  const requestId = useRef(0)
+  const inputRef = useRef(null)
+
+  // Escape backs out one layer at a time rather than closing everything.
+  useEscapeKey(() => {
+    if (pendingAdd) setPendingAdd(null)
+    else if (!preview) onClose()
+  }, !preview || !!pendingAdd)
+
+  useEffect(() => {
+    window.api.packContext().then(setContext)
+    inputRef.current?.focus()
+  }, [])
+
+  const runSearch = useCallback(async (q, index) => {
+    const id = ++requestId.current
+    setSearching(true)
+    setError(null)
+
+    const res = await window.api.modrinthSearch({ query: q, index, limit: 20 })
+
+    if (id !== requestId.current) return // a newer search superseded this one
+    setSearching(false)
+
+    if (!res.ok) {
+      setError(res.error)
+      setResults([])
+      return
+    }
+    setResults(res.data.hits)
+    setTotalHits(res.data.totalHits)
+  }, [])
+
+  // Debounce typing so a search is not fired on every keystroke.
+  useEffect(() => {
+    if (isUrl(query)) {
+      setResults([])
+      return
+    }
+    const t = setTimeout(() => runSearch(query, sort), 350)
+    return () => clearTimeout(t)
+  }, [query, sort, runSearch])
+
+  const toggleExpand = async (hit) => {
+    if (expanded === hit.projectId) {
+      setExpanded(null)
+      return
+    }
+    setExpanded(hit.projectId)
+
+    if (versions[hit.projectId]) return
+    const res = await window.api.modrinthVersions(hit.projectId)
+    setVersions((prev) => ({
+      ...prev,
+      [hit.projectId]: res.ok ? res.data : { error: res.error }
+    }))
+  }
+
+  const performAdd = async (hit, versionId) => {
+    setPendingAdd(null)
+    setAdding(hit.projectId)
+    setError(null)
+
+    const res = await window.api.packwizAddModrinth({ projectId: hit.projectId, versionId })
+
+    setAdding(null)
+    if (res.success) {
+      // res.added is a diff of mods/, so it reflects what packwiz actually
+      // installed rather than what we predicted.
+      const added = res.added?.length ? res.added : [hit.slug]
+      setJustAdded((prev) => [...prev, hit.slug, ...added])
+      setLastAdded({ title: hit.title, added })
+      onAdded()
+    } else {
+      setError(`Could not add "${hit.title}": ${res.error}`)
+    }
+  }
+
+  const handleAdd = async (hit, explicitVersionId) => {
+    const versionId = explicitVersionId ?? chosenVersion[hit.projectId] ?? null
+    setError(null)
+    setLastAdded(null)
+    setAdding(hit.projectId)
+
+    const res = await window.api.modrinthDependencies({ projectId: hit.projectId, versionId })
+    setAdding(null)
+
+    // A failed dependency lookup must not block the install; packwiz resolves
+    // dependencies on its own regardless, so warn and let the user decide.
+    if (!res.ok) {
+      setPendingAdd({ hit, versionId, deps: [], warning: res.error })
+      return
+    }
+    if (res.data.length === 0) {
+      await performAdd(hit, versionId)
+      return
+    }
+    setPendingAdd({ hit, versionId, deps: res.data })
+  }
+
+  const handleAddUrl = async () => {
+    const url = query.trim()
+    if (!contentSourceOf(url)) return
+    setAdding('url')
+    setError(null)
+    setLastAdded(null)
+
+    const res = await window.api.packwizAddUrl(url)
+
+    setAdding(null)
+    if (res.success) {
+      setQuery('')
+      if (res.added?.length) {
+        setJustAdded((prev) => [...prev, ...res.added])
+        setLastAdded({ title: res.added[0], added: res.added })
+      }
+      onAdded()
+    } else {
+      setError(res.error)
+    }
+  }
+
+  const isInstalled = (hit) => installedSlugs.has(hit.slug) || justAdded.includes(hit.slug)
+
+  const urlMode = isUrl(query)
+  // Only real Modrinth and CurseForge links, not any URL that mentions them.
+  const urlSource = urlMode ? contentSourceOf(query) : null
+
+  return (
+    <div className="card" style={{ marginBottom: '2rem', border: '1px solid var(--accent)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
+        <h3 style={{ margin: 0, flex: 1 }}>Add a Mod</h3>
+        {context.mcVersion && (
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            filtered to{' '}
+            <strong style={{ color: 'var(--accent)' }}>
+              {context.mcVersion}
+              {context.loader ? ` · ${context.loader}` : ''}
+            </strong>
+          </span>
+        )}
+        <button
+          onClick={onClose}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-secondary)',
+            cursor: 'pointer'
+          }}
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <div
+        style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', marginBottom: '1.25rem' }}
+      >
+        <div style={{ flex: 1, position: 'relative' }}>
+          <Search
+            size={18}
+            style={{
+              position: 'absolute',
+              left: '12px',
+              top: 'calc(50% + 0.25rem)',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-secondary)',
+              pointerEvents: 'none'
+            }}
+          />
+          <input
+            ref={inputRef}
+            style={{ paddingLeft: '2.5rem' }}
+            placeholder="Search Modrinth, or paste a Modrinth / CurseForge URL"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        {!urlMode && (
+          <div style={{ width: '180px' }}>
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              {SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '0.6rem',
+            marginBottom: '1rem',
+            padding: '0.8rem',
+            background: 'rgba(239, 68, 68, 0.1)',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+            borderRadius: '0.4rem',
+            color: 'var(--danger)',
+            fontSize: '0.85rem'
+          }}
+        >
+          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span style={{ flex: 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{error}</span>
+        </div>
+      )}
+
+      {lastAdded && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '0.6rem',
+            marginBottom: '1rem',
+            padding: '0.8rem',
+            background: 'rgba(16, 185, 129, 0.1)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            borderRadius: '0.4rem',
+            color: 'var(--success)',
+            fontSize: '0.85rem'
+          }}
+        >
+          <Check size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span style={{ flex: 1 }}>
+            Added <strong>{lastAdded.title}</strong>
+            {lastAdded.added.length > 1 &&
+              ` and ${lastAdded.added.length - 1} dependency file(s): `}
+            {lastAdded.added.length > 1 && lastAdded.added.join(', ')}
+          </span>
+          <button
+            onClick={() => setLastAdded(null)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--success)',
+              cursor: 'pointer'
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {urlMode ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '1rem',
+            padding: '1rem',
+            background: 'rgba(0,0,0,0.2)',
+            borderRadius: '0.5rem'
+          }}
+        >
+          <LinkIcon size={20} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <div
+            style={{ flex: 1, minWidth: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}
+          >
+            {urlSource
+              ? `Install directly from this ${urlSource === 'curseforge' ? 'CurseForge' : 'Modrinth'} link. packwiz picks the version that matches your pack. Resource packs and shaders work too.`
+              : 'Only Modrinth and CurseForge links can be installed.'}
+          </div>
+          <button className="btn" onClick={handleAddUrl} disabled={!urlSource || adding === 'url'}>
+            {adding === 'url' ? <RefreshCw size={16} className="spin" /> : <Download size={16} />}
+            Install
+          </button>
+        </div>
+      ) : (
+        <div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              fontSize: '0.75rem',
+              color: 'var(--text-secondary)',
+              marginBottom: '0.75rem',
+              minHeight: '1rem'
+            }}
+          >
+            {searching ? (
+              <>
+                <RefreshCw size={12} className="spin" /> Searching Modrinth&hellip;
+              </>
+            ) : (
+              results.length > 0 && `${results.length} of ${totalHits} results`
+            )}
+          </div>
+
+          <div
+            style={{
+              maxHeight: '420px',
+              overflowY: 'auto',
+              marginInline: '-0.5rem',
+              paddingInline: '0.5rem'
+            }}
+          >
+            {results.map((hit) => {
+              const installed = isInstalled(hit)
+              const rowVersions = versions[hit.projectId]
+              const open = expanded === hit.projectId
+
+              return (
+                <div
+                  key={hit.projectId}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    padding: '0.85rem',
+                    marginBottom: '0.5rem',
+                    background: 'rgba(0,0,0,0.2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '0.6rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+                    {hit.iconUrl ? (
+                      <img
+                        src={hit.iconUrl}
+                        alt=""
+                        width={44}
+                        height={44}
+                        style={{ borderRadius: '0.4rem', flexShrink: 0, objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: '0.4rem',
+                          background: 'rgba(255,255,255,0.06)',
+                          flexShrink: 0
+                        }}
+                      />
+                    )}
+
+                    <div
+                      style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
+                      onClick={() => setPreview(hit)}
+                      title="See screenshots and the full description"
+                    >
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
+                        <span style={{ fontWeight: 600 }}>{hit.title}</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          by {hit.author}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '0.8rem',
+                          color: 'var(--text-secondary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {hit.description}
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          fontSize: '0.72rem',
+                          color: 'var(--text-secondary)',
+                          marginTop: '0.2rem'
+                        }}
+                      >
+                        <Download size={11} />
+                        {compactNumber(hit.downloads)}
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => setPreview(hit)}
+                      title="See screenshots and the full description"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.2rem',
+                        fontSize: '0.75rem',
+                        flexShrink: 0
+                      }}
+                    >
+                      <Eye size={14} />
+                      Details
+                    </button>
+
+                    <button
+                      onClick={() => toggleExpand(hit)}
+                      title="Choose a specific version"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.2rem',
+                        fontSize: '0.75rem',
+                        flexShrink: 0
+                      }}
+                    >
+                      {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      Version
+                    </button>
+
+                    {installed ? (
+                      <span
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          color: 'var(--success)',
+                          fontSize: '0.8rem',
+                          flexShrink: 0,
+                          minWidth: '86px',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <Check size={14} /> Installed
+                      </span>
+                    ) : (
+                      <button
+                        className="btn"
+                        style={{ flexShrink: 0, minWidth: '86px', justifyContent: 'center' }}
+                        onClick={() => handleAdd(hit)}
+                        disabled={adding === hit.projectId}
+                      >
+                        {adding === hit.projectId ? (
+                          <RefreshCw size={14} className="spin" />
+                        ) : (
+                          'Add'
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {open && (
+                    <div
+                      style={{
+                        marginTop: '0.8rem',
+                        paddingTop: '0.8rem',
+                        borderTop: '1px solid var(--border)'
+                      }}
+                    >
+                      {!rowVersions && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            fontSize: '0.8rem',
+                            color: 'var(--text-secondary)'
+                          }}
+                        >
+                          <RefreshCw size={12} className="spin" /> Loading versions&hellip;
+                        </div>
+                      )}
+
+                      {rowVersions?.error && (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--danger)' }}>
+                          {rowVersions.error}
+                        </div>
+                      )}
+
+                      {Array.isArray(rowVersions) && rowVersions.length === 0 && (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                          No versions match {context.mcVersion}
+                          {context.loader ? ` / ${context.loader}` : ''}.
+                        </div>
+                      )}
+
+                      {Array.isArray(rowVersions) && rowVersions.length > 0 && (
+                        <div>
+                          <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                            Version to install
+                          </label>
+                          <select
+                            value={chosenVersion[hit.projectId] || ''}
+                            onChange={(e) =>
+                              setChosenVersion((prev) => ({
+                                ...prev,
+                                [hit.projectId]: e.target.value
+                              }))
+                            }
+                          >
+                            <option value="">
+                              Latest compatible ({rowVersions[0].versionNumber})
+                            </option>
+                            {rowVersions.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.versionNumber}
+                                {v.type !== 'release' ? ` · ${v.type}` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+
+            {!searching && results.length === 0 && (
+              <div
+                style={{
+                  textAlign: 'center',
+                  padding: '2rem',
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.9rem'
+                }}
+              >
+                {query.trim()
+                  ? `No mods found for "${query.trim()}"${
+                      context.mcVersion
+                        ? ` on ${context.mcVersion}${context.loader ? ` / ${context.loader}` : ''}`
+                        : ''
+                    }.`
+                  : 'Start typing to search Modrinth mods. Add resource packs and shaders by pasting their Modrinth link.'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {preview && (
+        <ErrorBoundary
+          fallback={({ error: renderError }) => (
+            <PreviewFailed error={renderError} onClose={() => setPreview(null)} />
+          )}
+        >
+          <ModPreview
+            hit={preview}
+            installed={isInstalled(preview)}
+            onClose={() => setPreview(null)}
+            onAdd={(versionId) => {
+              const hit = preview
+              setPreview(null)
+              // Goes through the normal add path, so the dependency check still runs.
+              handleAdd(hit, versionId)
+            }}
+          />
+        </ErrorBoundary>
+      )}
+
+      {pendingAdd && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(15, 23, 42, 0.85)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '2rem'
+          }}
+        >
+          <div
+            ref={gateRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Additional mods required"
+            className="card"
+            style={{
+              maxWidth: '460px',
+              width: '100%',
+              border: '1px solid var(--accent)',
+              marginBottom: 0
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                marginBottom: '1rem',
+                color: 'var(--accent)'
+              }}
+            >
+              <Package size={22} />
+              <h3 style={{ margin: 0 }}>
+                {pendingAdd.warning ? 'Could not check dependencies' : 'Additional mods required'}
+              </h3>
+            </div>
+
+            {pendingAdd.warning ? (
+              <p
+                style={{
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.9rem',
+                  lineHeight: 1.5,
+                  marginBottom: '1.5rem'
+                }}
+              >
+                <strong style={{ color: 'var(--text-primary)' }}>{pendingAdd.hit.title}</strong> can
+                still be installed — packwiz resolves required dependencies itself — but this app
+                could not list them first: {pendingAdd.warning}
+              </p>
+            ) : (
+              <>
+                <p
+                  style={{
+                    color: 'var(--text-secondary)',
+                    fontSize: '0.9rem',
+                    lineHeight: 1.5,
+                    marginBottom: '1rem'
+                  }}
+                >
+                  <strong style={{ color: 'var(--text-primary)' }}>{pendingAdd.hit.title}</strong>{' '}
+                  requires {pendingAdd.deps.length === 1 ? 'another mod' : 'other mods'} that your
+                  pack does not have yet. packwiz will install{' '}
+                  {pendingAdd.deps.length === 1 ? 'it' : 'them'} too:
+                </p>
+
+                <div
+                  style={{
+                    background: 'rgba(0,0,0,0.25)',
+                    borderRadius: '0.5rem',
+                    padding: '0.5rem',
+                    marginBottom: '1.5rem',
+                    maxHeight: '220px',
+                    overflowY: 'auto'
+                  }}
+                >
+                  {pendingAdd.deps.map((d) => (
+                    <div
+                      key={d.projectId}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.7rem',
+                        padding: '0.5rem'
+                      }}
+                    >
+                      {d.iconUrl ? (
+                        <img
+                          src={d.iconUrl}
+                          alt=""
+                          width={28}
+                          height={28}
+                          style={{ borderRadius: '0.3rem', flexShrink: 0, objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: '0.3rem',
+                            background: 'rgba(255,255,255,0.06)',
+                            flexShrink: 0
+                          }}
+                        />
+                      )}
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{d.title}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                          {d.slug}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <div style={{ display: 'flex', gap: '1rem' }}>
+              <button
+                className="btn btn-secondary"
+                data-autofocus
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => setPendingAdd(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn"
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => performAdd(pendingAdd.hit, pendingAdd.versionId)}
+              >
+                <Download size={16} />
+                {pendingAdd.warning
+                  ? 'Install anyway'
+                  : `Install all ${pendingAdd.deps.length + 1}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Shown if a project's data breaks the preview, instead of blanking the app. */
+function PreviewFailed({ error, onClose }) {
+  useEscapeKey(onClose)
+  const dialogRef = useFocusTrap()
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        background: 'rgba(15, 23, 42, 0.9)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 9998,
+        padding: '2rem'
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="This project could not be shown"
+        className="card"
+        style={{
+          maxWidth: '460px',
+          width: '100%',
+          marginBottom: 0,
+          border: '1px solid var(--danger)'
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            marginBottom: '0.75rem',
+            color: 'var(--danger)'
+          }}
+        >
+          <AlertTriangle size={20} />
+          <h3 style={{ margin: 0 }}>This project could not be shown</h3>
+        </div>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1rem' }}>
+          Its details could not be displayed. The rest of the app is unaffected.
+        </p>
+        <pre
+          style={{
+            background: 'rgba(0,0,0,0.3)',
+            padding: '0.75rem',
+            borderRadius: '0.4rem',
+            fontSize: '0.78rem',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+            color: 'var(--danger)',
+            marginBottom: '1.25rem'
+          }}
+        >
+          {String(error?.message || error)}
+        </pre>
+        <button className="btn" data-autofocus onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </div>
+  )
+}
