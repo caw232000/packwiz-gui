@@ -5,7 +5,8 @@ includes or redistributes the third-party software listed below.
 
 ## packwiz
 
-Windows builds bundle the packwiz command-line tool as `packwiz.exe`.
+Windows builds bundle the packwiz command-line tool as `packwiz.exe`, and macOS
+builds as `packwiz`.
 
 - Project: https://github.com/packwiz/packwiz
 - License: MIT

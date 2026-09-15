@@ -18,7 +18,8 @@
  *   node scripts/fetch-packwiz.mjs --force     rebuild even if a binary exists
  *   node scripts/fetch-packwiz.mjs --dest <p>  write somewhere other than the repo root
  *
- * PACKWIZ_TARGET selects the platform (default "windows/amd64").
+ * PACKWIZ_TARGET selects the platform, as "goos/goarch" (default: this machine,
+ * e.g. "windows/amd64" or "darwin/arm64").
  *
  * To update packwiz, set PACKWIZ_COMMIT to a newer commit from
  * https://github.com/packwiz/packwiz/commits/main
@@ -37,7 +38,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const force = args.includes('--force')
 
-const [goos, goarch] = (process.env.PACKWIZ_TARGET || 'windows/amd64').split('/')
+const GOOS = { win32: 'windows', darwin: 'darwin', linux: 'linux' }
+const GOARCH = { x64: 'amd64', arm64: 'arm64' }
+const hostTarget = `${GOOS[process.platform] || process.platform}/${GOARCH[process.arch] || process.arch}`
+const [goos, goarch] = (process.env.PACKWIZ_TARGET || hostTarget).split('/')
 const exeName = goos === 'windows' ? 'packwiz.exe' : 'packwiz'
 
 const destFlag = args.indexOf('--dest')

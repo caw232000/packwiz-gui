@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag like v1.2.0 to build the Windows release and create a draft GitHub
-# release for it. Run it manually to build without releasing.
+# Push a tag like v1.2.0 to build the Windows and macOS releases and create a
+# draft GitHub release with both. Run it manually to build without releasing.
 on:
   push:
     tags: ['v*']
@@ -13,9 +13,6 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    permissions:
-      # Only needed to create the draft release on tag builds.
-      contents: write
     steps:
       # Actions are pinned to commit SHAs; Dependabot keeps them up to date.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,19 +46,80 @@ jobs:
       - run: node scripts/fetch-packwiz.mjs --force
       - run: npx electron-builder --win --publish never
 
-      - name: Write checksums
-        run: |
-          Get-ChildItem dist\*.exe | ForEach-Object {
-            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Out-File -Encoding ascii dist\SHA256SUMS.txt
-          Get-Content dist\SHA256SUMS.txt
-
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PackWiz-GUI-windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  macos:
+    # macos-latest is Apple Silicon. packwiz is built for the runner's own
+    # architecture, so this produces an arm64 app.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the package.json version ($expected)."
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: node scripts/fetch-packwiz.mjs --force
+      # There is no Developer ID certificate, so electron-builder falls back to
+      # an ad-hoc signature, which Apple Silicon needs to run the app at all. It
+      # is not notarized.
+      - run: npx electron-builder --mac --publish never
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: PackWiz-GUI-macos
           path: |
-            dist/*.exe
-            dist/SHA256SUMS.txt
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    # One job publishes, after every platform has built, so a failed build
+    # never leaves a half-populated release behind.
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      # Only needed to create the draft release on tag builds.
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: SHA256SUMS
+          path: dist/SHA256SUMS.txt
           if-no-files-found: error
 
       # A draft, so the notes can be reviewed before anyone can download it.
@@ -70,5 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $exe = (Get-ChildItem dist\*.exe).FullName
-          gh release create $env:GITHUB_REF_NAME $exe dist\SHA256SUMS.txt --draft --generate-notes --title "PackWiz GUI $env:GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft --generate-notes \
+            --title "PackWiz GUI $GITHUB_REF_NAME"

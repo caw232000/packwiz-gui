@@ -10,10 +10,16 @@ and share the pack through GitHub without touching a terminal.
 
 ## Download
 
-Get the latest `PackWiz-GUI-Portable-<version>.exe` from the
-[Releases page](https://github.com/caw232000/packwiz-gui/releases). It is a
-portable app: no installer, and packwiz is bundled inside it. Each release also
-lists SHA-256 checksums in `SHA256SUMS.txt`.
+Get the latest release from the
+[Releases page](https://github.com/caw232000/packwiz-gui/releases):
+
+- **Windows:** `PackWiz-GUI-Portable-<version>.exe`, a portable app with no
+  installer.
+- **macOS (Apple Silicon):** `PackWiz-GUI-<version>-mac-arm64.dmg`, or the
+  `.zip` of the same app.
+
+packwiz is bundled inside both. Each release also lists SHA-256 checksums in
+`SHA256SUMS.txt`.
 
 There is no automatic updater. To update, download the newest release from the
 same page.
@@ -29,6 +35,16 @@ To run it anyway:
 
 1. Click **More info** in the SmartScreen dialog.
 2. Click **Run anyway**.
+
+### "Apple could not verify" on macOS
+
+The Mac app is not signed with an Apple Developer ID or notarized, so macOS
+blocks it the first time you open it. To run it anyway:
+
+1. Open the app, then click **Done** in the warning.
+2. Open **System Settings > Privacy & Security** and click **Open Anyway** next
+   to the message about PackWiz GUI.
+3. Confirm with **Open Anyway**.
 
 If you would rather not trust a prebuilt binary, [build it
 yourself](#development) from this repository. Releases are built from the same
@@ -74,8 +90,9 @@ source by the [Release workflow](.github/workflows/release.yml).
 
 ### Platform support
 
-Windows only. macOS and Linux builds are not provided. Running from source on
-those systems may work with packwiz on your `PATH`, but it is untested.
+Releases are built for Windows and for Apple Silicon Macs. Intel Macs can build
+from source with `npm run build:mac` (see [Development](#development)). Linux is
+untested, but running from source may work with packwiz on your `PATH`.
 
 ## Development
 
@@ -88,15 +105,26 @@ npm install
 ### packwiz
 
 packwiz publishes no GitHub releases, so the build compiles a pinned commit
-from source. With [Go](https://go.dev/dl/) installed:
+from source for the machine you are on. With [Go](https://go.dev/dl/) installed:
 
 ```bash
 npm run fetch-packwiz
 ```
 
-Without Go, download a packwiz build from the
+Set `PACKWIZ_TARGET` (for example `windows/amd64`) to build for another
+platform. Without Go, download a packwiz build from the
 [packwiz Actions page](https://github.com/packwiz/packwiz/actions) and save it
-as `packwiz.exe` in the project root. The binary is never committed.
+in the project root as `packwiz.exe` (Windows) or `packwiz` (macOS). The binary
+is never committed.
+
+> **Electron install note:** on newer Node and npm versions Electron's install
+> step can stop partway, and `npm run dev` then fails with
+> `Error: Electron uninstall`. On macOS, unpack the downloaded Electron zip
+> yourself:
+>
+> ```bash
+> rm -rf node_modules/electron/dist && ditto -x -k ~/Library/Caches/electron/electron-v*-darwin-*.zip node_modules/electron/dist && printf 'Electron.app/Contents/MacOS/Electron' > node_modules/electron/path.txt
+> ```
 
 ### Run, test, build
 
@@ -116,7 +144,15 @@ npm run lint
 npm run build:win
 ```
 
-`build:win` fetches packwiz first if it is missing. It also collects the
+```bash
+npm run build:mac
+```
+
+`build:mac` makes a `.dmg` and `.zip` in `dist/` for the Mac's own architecture.
+The app is not notarized, so a copy opened on another Mac needs the
+[Open Anyway](#apple-could-not-verify-on-macos) step.
+
+Both build scripts fetch packwiz first if it is missing. They also collect the
 licenses of the Go modules compiled into packwiz, which needs Go; a build made
 without Go is marked as not for redistribution.
 
@@ -132,8 +168,9 @@ client`, turn on **Developer Mode** (Settings > System > For developers) or
 1. Update `version` in `package.json` and push the change.
 2. Push a matching tag, for example `v1.0.0`.
 3. The [Release workflow](.github/workflows/release.yml) builds packwiz from its
-   pinned commit, packages the portable app and creates a **draft** GitHub
-   release with checksums. Review the notes, then publish it.
+   pinned commit, packages the Windows portable app and the macOS `.dmg` and
+   `.zip`, then creates one **draft** GitHub release with all of them and their
+   checksums. Review the notes, then publish it.
 
 ### Project layout
 

@@ -26,6 +26,7 @@
     "postinstall": "electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && node scripts/fetch-packwiz.mjs && electron-builder --win",
+    "build:mac": "npm run build && node scripts/fetch-packwiz.mjs && electron-builder --mac",
     "test": "vitest run",
     "test:watch": "vitest",
     "fetch-packwiz": "node scripts/fetch-packwiz.mjs",
