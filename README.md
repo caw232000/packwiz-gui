@@ -66,6 +66,10 @@ source by the [Release workflow](.github/workflows/release.yml).
 - **Manage content** - mods, resource packs and shader packs in one list. Check
   for updates and apply them one at a time or all at once; pinned files are
   left alone.
+- **Direct download links** - add a mod you host yourself from any http or
+  https link, with its own name and side. These carry no update information, so
+  a fetch-again button picks up a new build at the same link and keeps the side
+  and optional settings.
 - **Optional files** - mark a mod, resource pack or shader as optional, with a
   description and whether it starts switched on. packwiz-installer lets players
   choose, and Modrinth and CurseForge exports carry the setting.
@@ -181,6 +185,7 @@ client`, turn on **Developer Mode** (Settings > System > For developers) or
 | ------------------------- | ---------------------------------------------------- |
 | `src/main/index.js`       | Electron entry point, window and context menu        |
 | `src/main/handlers.js`    | Every IPC handler: packwiz, git, files and config    |
+| `src/main/modFile.js`     | Edits to a .pw.toml packwiz has no command for       |
 | `src/main/git.js`         | Clone, branch, delete and merge operations           |
 | `src/main/github.js`      | GitHub REST client, used for pull requests           |
 | `src/main/modrinth.js`    | Modrinth API client: search, versions, dependencies  |

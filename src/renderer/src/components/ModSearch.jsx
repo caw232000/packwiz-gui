@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import ModPreview from './ModPreview'
 import ErrorBoundary from './ErrorBoundary'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
-import { contentSourceOf } from '../../../shared/contentSources'
+import { contentSourceOf, externalFileUrl, DISPLAY_NAME_MAX } from '../../../shared/contentSources'
 import {
   Package,
   Eye,
@@ -33,6 +33,21 @@ const compactNumber = (n) => {
 
 const isUrl = (text) => /^https?:\/\//i.test(text.trim())
 
+const SIDE_CHOICES = [
+  { value: 'both', label: 'Client and server' },
+  { value: 'client', label: 'Client only' },
+  { value: 'server', label: 'Server only' }
+]
+
+const urlPanel = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '1rem',
+  padding: '1rem',
+  background: 'rgba(0,0,0,0.2)',
+  borderRadius: '0.5rem'
+}
+
 /**
  * Modrinth search with a per-result version picker. CurseForge has no key-free
  * search API, so CurseForge links are handled through the URL path instead.
@@ -57,6 +72,11 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
   // pass -y, so without this the user would get extra mods with no warning.
   const [pendingAdd, setPendingAdd] = useState(null)
   const [lastAdded, setLastAdded] = useState(null)
+
+  // packwiz url add needs a name of its own: a direct link carries nothing the
+  // app could use as one.
+  const [externalName, setExternalName] = useState('')
+  const [externalSide, setExternalSide] = useState('both')
 
   // Project being previewed, so a mod can be judged before adding it.
   const [preview, setPreview] = useState(null)
@@ -185,11 +205,38 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
     }
   }
 
+  const handleAddExternal = async () => {
+    const name = externalName.trim()
+    if (!externalUrl || !name) return
+    setAdding('url')
+    setError(null)
+    setLastAdded(null)
+
+    const res = await window.api.packwizAddExternal({ name, url: externalUrl, side: externalSide })
+
+    setAdding(null)
+    if (res.success) {
+      setQuery('')
+      setExternalName('')
+      setExternalSide('both')
+      if (res.added?.length) {
+        setJustAdded((prev) => [...prev, ...res.added])
+        setLastAdded({ title: name, added: res.added })
+      }
+      onAdded()
+    } else {
+      setError(res.error)
+    }
+  }
+
   const isInstalled = (hit) => installedSlugs.has(hit.slug) || justAdded.includes(hit.slug)
 
   const urlMode = isUrl(query)
   // Only real Modrinth and CurseForge links, not any URL that mentions them.
   const urlSource = urlMode ? contentSourceOf(query) : null
+  // Anything else that is a plain web link can still be added as a direct
+  // download, with a name and side supplied here.
+  const externalUrl = urlMode && !urlSource ? externalFileUrl(query) : null
 
   return (
     <div className="card" style={{ marginBottom: '2rem', border: '1px solid var(--accent)' }}>
@@ -310,29 +357,85 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
       )}
 
       {urlMode ? (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '1rem',
-            padding: '1rem',
-            background: 'rgba(0,0,0,0.2)',
-            borderRadius: '0.5rem'
-          }}
-        >
-          <LinkIcon size={20} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-          <div
-            style={{ flex: 1, minWidth: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}
-          >
-            {urlSource
-              ? `Install directly from this ${urlSource === 'curseforge' ? 'CurseForge' : 'Modrinth'} link. packwiz picks the version that matches your pack. Resource packs and shaders work too.`
-              : 'Only Modrinth and CurseForge links can be installed.'}
+        urlSource ? (
+          <div style={urlPanel}>
+            <LinkIcon size={20} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <div
+              style={{ flex: 1, minWidth: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}
+            >
+              {`Install directly from this ${urlSource === 'curseforge' ? 'CurseForge' : 'Modrinth'} link. packwiz picks the version that matches your pack. Resource packs and shaders work too.`}
+            </div>
+            <button className="btn" onClick={handleAddUrl} disabled={adding === 'url'}>
+              {adding === 'url' ? <RefreshCw size={16} className="spin" /> : <Download size={16} />}
+              Install
+            </button>
           </div>
-          <button className="btn" onClick={handleAddUrl} disabled={!urlSource || adding === 'url'}>
-            {adding === 'url' ? <RefreshCw size={16} className="spin" /> : <Download size={16} />}
-            Install
-          </button>
-        </div>
+        ) : externalUrl ? (
+          <div style={{ ...urlPanel, display: 'block' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.75rem',
+                marginBottom: '0.75rem'
+              }}
+            >
+              <LinkIcon size={20} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                A direct download link. packwiz downloads the file to record its checksum, which can
+                take a moment for a large one. Files added this way carry no update information, so
+                use <strong>Fetch again</strong> in the list when you publish a new build.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end' }}>
+              <label style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Name
+                <input
+                  value={externalName}
+                  onChange={(e) => setExternalName(e.target.value)}
+                  maxLength={DISPLAY_NAME_MAX}
+                  placeholder="My Cool Mod"
+                  disabled={adding === 'url'}
+                />
+              </label>
+              <label style={{ width: '170px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Side
+                <select
+                  value={externalSide}
+                  onChange={(e) => setExternalSide(e.target.value)}
+                  disabled={adding === 'url'}
+                >
+                  {SIDE_CHOICES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="btn"
+                onClick={handleAddExternal}
+                disabled={!externalName.trim() || adding === 'url'}
+              >
+                {adding === 'url' ? (
+                  <RefreshCw size={16} className="spin" />
+                ) : (
+                  <Download size={16} />
+                )}
+                Add
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={urlPanel}>
+            <LinkIcon size={20} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <div
+              style={{ flex: 1, minWidth: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}
+            >
+              Only http and https links can be added.
+            </div>
+          </div>
+        )
       ) : (
         <div>
           <div

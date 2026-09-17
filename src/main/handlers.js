@@ -16,8 +16,14 @@ import {
 import * as modrinth from './modrinth'
 import * as gitOps from './git'
 import * as github from './github'
-import { readModOption, setModOption } from './modOption'
-import { isValidSlug, contentSourceOf } from '../shared/contentSources'
+import { readModOption, setModOption, setModSide, SIDES } from './modFile'
+import {
+  isValidSlug,
+  contentSourceOf,
+  externalFileUrl,
+  isValidDisplayName,
+  metaNameFor
+} from '../shared/contentSources'
 import { isHttpsGithubRepoUrl } from '../shared/repo'
 
 const PACKWIZ_BIN = process.platform === 'win32' ? 'packwiz.exe' : 'packwiz'
@@ -27,6 +33,8 @@ const PACKWIZ_BIN = process.platform === 'win32' ? 'packwiz.exe' : 'packwiz'
 const TIMEOUT_DEFAULT = 60_000
 const TIMEOUT_INIT = 180_000
 const TIMEOUT_UPDATE = 300_000
+// packwiz downloads the whole file to hash it before adding it by URL.
+const TIMEOUT_EXTERNAL = 300_000
 
 export function setupHandlers() {
   // Only adopt the launch directory as the active project when it actually
@@ -280,6 +288,12 @@ export function setupHandlers() {
     return runPackwiz([pinned ? 'pin' : 'unpin', slug])
   })
 
+  /** The .pw.toml for a file name, in whichever content folder holds it. */
+  const modFilePath = (slug) =>
+    CONTENT_FOLDERS.map(({ folder }) => path.join(projectPath, folder, `${slug}.pw.toml`)).find(
+      (candidate) => fs.existsSync(candidate)
+    ) || null
+
   // packwiz has no command for the [option] table, so the file is edited here
   // and packwiz refresh then records its new hash in index.toml.
   ipcMain.handle('packwiz-set-option', async (event, opts = {}) => {
@@ -287,9 +301,7 @@ export function setupHandlers() {
     if (!projectPath) return noProject()
     if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
 
-    const file = CONTENT_FOLDERS.map(({ folder }) =>
-      path.join(projectPath, folder, `${slug}.pw.toml`)
-    ).find((candidate) => fs.existsSync(candidate))
+    const file = modFilePath(slug)
     if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
 
     let original
@@ -356,6 +368,128 @@ export function setupHandlers() {
     }
 
     return runPackwiz(args, { timeout: TIMEOUT_INIT })
+  })
+
+  /** Write a side packwiz did not set, then record the new hash in the index. */
+  async function applySide(slug, side) {
+    const file = modFilePath(slug)
+    if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
+    try {
+      fs.writeFileSync(file, setModSide(fs.readFileSync(file, 'utf8'), side))
+    } catch (err) {
+      return { success: false, error: err.message }
+    }
+    return runPackwiz(['refresh'])
+  }
+
+  // packwiz url add: a file from a direct download link, for anything not on
+  // Modrinth or CurseForge. packwiz downloads it to hash it, so this is slow.
+  ipcMain.handle('packwiz-add-external', async (event, opts = {}) => {
+    if (!projectPath) return noProject()
+    const { name, url, side } = opts
+
+    const safeUrl = externalFileUrl(url)
+    if (!safeUrl) {
+      return {
+        success: false,
+        error:
+          'That is not a direct download link. Use an http or https link to the file itself; Modrinth and CurseForge links are added by search instead.'
+      }
+    }
+    if (!isValidDisplayName(name)) {
+      return { success: false, error: 'Enter a name for this file. It cannot start with a dash.' }
+    }
+    const slug = metaNameFor(name)
+    if (!slug) {
+      return {
+        success: false,
+        error: 'That name has no letters or digits to build a file name from.'
+      }
+    }
+    if (contentSlugs().includes(slug)) {
+      return { success: false, error: `This pack already has a file called "${slug}.pw.toml".` }
+    }
+
+    const res = await runPackwiz(['url', 'add', name.trim(), safeUrl, `--meta-name=${slug}`], {
+      timeout: TIMEOUT_EXTERNAL
+    })
+    if (!res.success) return res
+
+    // packwiz writes side = "both" for these, so anything else is set after it.
+    if (SIDES.includes(side) && side !== 'both') {
+      const sided = await applySide(slug, side)
+      if (!sided.success) return { ...sided, added: [slug] }
+    }
+    return { ...res, added: [slug], slug }
+  })
+
+  /**
+   * Fetch a direct-URL file again, to pick up a new build at the same link.
+   *
+   * These files carry no update metadata, so packwiz cannot update them; adding
+   * them again is the only way. That writes a fresh metadata file, so the side
+   * and the [option] table are restored afterwards.
+   */
+  ipcMain.handle('packwiz-refetch-external', async (event, slug) => {
+    if (!projectPath) return noProject()
+    if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
+
+    const file = modFilePath(slug)
+    if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
+
+    let data
+    try {
+      data = TOML.parse(fs.readFileSync(file, 'utf8'))
+    } catch (err) {
+      return { success: false, error: err.message }
+    }
+
+    const safeUrl = externalFileUrl(data.download?.url)
+    if (!safeUrl) {
+      return {
+        success: false,
+        error: 'This file has no direct download link, so there is nothing to fetch again.'
+      }
+    }
+    if (data.update && Object.keys(data.update).length > 0) {
+      return {
+        success: false,
+        error: 'This file comes from Modrinth or CurseForge. Use Check Updates instead.'
+      }
+    }
+
+    const name = isValidDisplayName(data.name) ? data.name.trim() : slug
+    const previousHash = data.download?.hash || ''
+    const side = SIDES.includes(data.side) ? data.side : 'both'
+    const option = readModOption(data)
+
+    const res = await runPackwiz(['url', 'add', name, safeUrl, `--meta-name=${slug}`], {
+      timeout: TIMEOUT_EXTERNAL
+    })
+    if (!res.success) return res
+
+    try {
+      let text = fs.readFileSync(file, 'utf8')
+      if (side !== 'both') text = setModSide(text, side)
+      if (option) text = setModOption(text, option)
+      fs.writeFileSync(file, text)
+    } catch (err) {
+      return {
+        success: false,
+        error: `The file was fetched again, but its settings could not be restored: ${err.message}`
+      }
+    }
+
+    const refreshed = await runPackwiz(['refresh'])
+    if (!refreshed.success) return refreshed
+
+    let changed = true
+    try {
+      changed = TOML.parse(fs.readFileSync(file, 'utf8')).download?.hash !== previousHash
+    } catch {
+      /* the fetch worked; an unreadable file is reported by the next refresh */
+    }
+    return { ...refreshed, changed }
   })
 
   // Update all mods
@@ -829,6 +963,7 @@ export function setupHandlers() {
               // is an opaque project version id. The jar filename is the only
               // human-readable version information available.
               jarFile: data.filename || null,
+              downloadUrl: data.download?.url || null,
               projectId: data.update?.modrinth?.['mod-id'] || null,
               versionId: data.update?.modrinth?.version || null,
               side: data.side,
@@ -844,6 +979,7 @@ export function setupHandlers() {
               folder,
               name: slug,
               jarFile: null,
+              downloadUrl: null,
               projectId: null,
               versionId: null,
               side: null,

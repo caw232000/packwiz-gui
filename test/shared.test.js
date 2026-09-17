@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { repoNameFromUrl, parseRepo, isHttpsGithubRepoUrl } from '../src/shared/repo.js'
 import { safeExternalUrl } from '../src/shared/links.js'
-import { contentSourceOf, isValidSlug } from '../src/shared/contentSources.js'
+import {
+  contentSourceOf,
+  isValidSlug,
+  externalFileUrl,
+  isValidDisplayName,
+  metaNameFor
+} from '../src/shared/contentSources.js'
 
 describe('repoNameFromUrl', () => {
   it('handles the URL shapes people paste', () => {
@@ -114,6 +120,80 @@ describe('isValidSlug', () => {
   it('rejects anything that could be read as a flag or a path', () => {
     for (const slug of ['--all', '-y', '../pack', 'a b', 'a/b', '', null, 'x'.repeat(200)]) {
       expect(isValidSlug(slug), String(slug)).toBe(false)
+    }
+  })
+})
+
+describe('externalFileUrl', () => {
+  it('accepts a plain link to a file', () => {
+    expect(externalFileUrl('https://example.com/mods/my-mod-1.2.jar')).toBe(
+      'https://example.com/mods/my-mod-1.2.jar'
+    )
+    expect(externalFileUrl('  http://192.168.1.10:8080/mymod.jar  ')).toBe(
+      'http://192.168.1.10:8080/mymod.jar'
+    )
+  })
+
+  it('sends sites with their own packwiz command back to search', () => {
+    for (const url of [
+      'https://modrinth.com/mod/sodium',
+      'https://cdn.modrinth.com/data/AANobbMI/versions/x/sodium.jar',
+      'https://www.curseforge.com/minecraft/mc-mods/jei',
+      'https://mediafilez.forgecdn.net/files/1/2/jei.jar'
+    ]) {
+      expect(externalFileUrl(url), url).toBe(null)
+    }
+  })
+
+  it('refuses anything that is not a plain web link', () => {
+    for (const url of [
+      'file:///Users/me/mymod.jar',
+      'javascript:alert(1)',
+      'https://user:pass@example.com/mymod.jar',
+      'not a url',
+      '',
+      null
+    ]) {
+      expect(externalFileUrl(url), String(url)).toBe(null)
+    }
+  })
+
+  it('is not fooled by a supported site appearing elsewhere in the link', () => {
+    expect(externalFileUrl('https://modrinth.com.evil.example/x.jar')).toBe(
+      'https://modrinth.com.evil.example/x.jar'
+    )
+    expect(externalFileUrl('https://evil.example/?u=modrinth.com')).toBe(
+      'https://evil.example/?u=modrinth.com'
+    )
+  })
+})
+
+describe('isValidDisplayName', () => {
+  it('accepts an ordinary name', () => {
+    for (const name of ['My Cool Mod', 'mod_2 (beta)', 'Ünïcode Mod', 'a']) {
+      expect(isValidDisplayName(name), name).toBe(true)
+    }
+  })
+
+  it('rejects names that could be read as a flag, and junk', () => {
+    for (const name of ['-y', '--force', '  ', '', null, 42, 'x'.repeat(200), 'two\nlines']) {
+      expect(isValidDisplayName(name), String(name)).toBe(false)
+    }
+  })
+})
+
+describe('metaNameFor', () => {
+  it('names files the way packwiz would', () => {
+    expect(metaNameFor('My Cool Mod')).toBe('my-cool-mod')
+    expect(metaNameFor('Sodium (Fabric)')).toBe('sodium')
+    expect(metaNameFor('JEI - Just Enough Items')).toBe('jei')
+    expect(metaNameFor('Mod 1.2.3')).toBe('mod-1-2-3')
+    expect(metaNameFor('--Leading Dashes--')).toBe('leading-dashes')
+  })
+
+  it('is null when nothing usable is left', () => {
+    for (const name of ['', '---', '???', null]) {
+      expect(metaNameFor(name), String(name)).toBeNull()
     }
   })
 })

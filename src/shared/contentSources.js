@@ -5,6 +5,7 @@
  * injection. They exist so that the renderer can only request the handful of
  * operations the UI actually offers, with well-formed arguments.
  */
+import { safeExternalUrl } from './links'
 
 const HOSTS = {
   'modrinth.com': 'modrinth',
@@ -41,3 +42,50 @@ export function isValidSlug(slug) {
 
 /** The longest description the app writes into a file's [option] table. */
 export const OPTION_DESCRIPTION_MAX = 500
+
+// Sites with their own packwiz command, which records update metadata. packwiz
+// refuses these for direct-URL adds too, unless it is given --force.
+const SUPPORTED_SITES = /(^|\.)(modrinth\.com|curseforge\.com|forgecdn\.net)$/
+
+/**
+ * A direct download link for a file packwiz has no dedicated support for: the
+ * normalised URL, or null when it is not a plain web link, or belongs to a site
+ * that should be added through its own command instead.
+ */
+export function externalFileUrl(url) {
+  const safe = safeExternalUrl(url)
+  if (!safe) return null
+  return SUPPORTED_SITES.test(new URL(safe).hostname.toLowerCase()) ? null : safe
+}
+
+/** The longest display name the app accepts for a file added by URL. */
+export const DISPLAY_NAME_MAX = 100
+
+/**
+ * A display name for a file added by URL. packwiz takes it as a positional
+ * argument and every command the app runs ends with -y, so there is no way to
+ * separate a name that starts with a dash from the flags: it is refused here.
+ */
+export function isValidDisplayName(name) {
+  if (typeof name !== 'string') return false
+  const trimmed = name.trim()
+  if (!trimmed || trimmed.length > DISPLAY_NAME_MAX || trimmed.startsWith('-')) return false
+  return !Array.from(trimmed).some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)
+}
+
+/**
+ * The .pw.toml basename packwiz itself would generate for a display name, or
+ * null when nothing usable is left of it. Mirrors packwiz's SlugifyName, so a
+ * file added here is named the way packwiz would have named it.
+ */
+export function metaNameFor(name) {
+  if (typeof name !== 'string') return null
+  const slug = name
+    .toLowerCase()
+    .replace(/\(.*\)/g, '')
+    .replace(/ - .+/g, '')
+    .replace(/[^a-z\d]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+  return isValidSlug(slug) ? slug : null
+}

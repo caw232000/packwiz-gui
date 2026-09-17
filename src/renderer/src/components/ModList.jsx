@@ -34,6 +34,14 @@ const SOURCE_LABELS = {
   unknown: '—'
 }
 
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return null
+  }
+}
+
 export default function ModList({ mods, onRefresh }) {
   const [searchTerm, setSearchTerm] = useState('')
   const [showSearch, setShowSearch] = useState(false)
@@ -97,6 +105,28 @@ export default function ModList({ mods, onRefresh }) {
     setEditOption(null)
     if (res.success) onRefresh()
     else fail(`Could not change whether "${mod.name}" is optional`, res.error)
+  }
+
+  // Direct-URL files have no update metadata, so packwiz cannot update them:
+  // fetching the link again is the only way to pick up a new build.
+  const handleRefetch = async (mod) => {
+    setBusyAction(mod.slug)
+    setBanner(null)
+    const res = await window.api.packwizRefetchExternal(mod.slug)
+    setBusyAction(null)
+
+    if (!res.success) {
+      fail(`Could not fetch "${mod.name}" again`, res.error)
+      return
+    }
+    notify(
+      res.changed ? 'success' : 'info',
+      res.changed ? `Updated "${mod.name}"` : `"${mod.name}" is unchanged`,
+      res.changed
+        ? 'The file at that link had changed, so the pack now points at the new one.'
+        : 'The file at that link is the same one the pack already has.'
+    )
+    onRefresh()
   }
 
   const handleCheckUpdates = async () => {
@@ -343,7 +373,7 @@ export default function ModList({ mods, onRefresh }) {
               <th>File</th>
               <th>Source</th>
               <th>Side</th>
-              <th style={{ width: '170px' }}>Actions</th>
+              <th style={{ width: '210px' }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -388,6 +418,9 @@ export default function ModList({ mods, onRefresh }) {
                   </div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
                     {mod.folder ? `${mod.folder}/${mod.filename}` : mod.filename}
+                    {mod.source === 'url' &&
+                      hostOf(mod.downloadUrl) &&
+                      ` · ${hostOf(mod.downloadUrl)}`}
                   </div>
                 </td>
                 <td
@@ -429,6 +462,27 @@ export default function ModList({ mods, onRefresh }) {
                         <RefreshCw size={16} className="spin" />
                       ) : (
                         <ArrowUpCircle size={16} />
+                      )}
+                    </button>
+                  )}
+                  {mod.source === 'url' && (
+                    <button
+                      onClick={() => handleRefetch(mod)}
+                      disabled={busyAction === mod.slug || !!mod.error}
+                      title={`Fetch this file again from ${hostOf(mod.downloadUrl) || 'its link'}, to pick up a new build`}
+                      aria-label={`Fetch ${mod.name} again`}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--accent)',
+                        cursor: 'pointer',
+                        padding: '0.5rem'
+                      }}
+                    >
+                      {busyAction === mod.slug ? (
+                        <RefreshCw size={16} className="spin" />
+                      ) : (
+                        <Download size={16} />
                       )}
                     </button>
                   )}
