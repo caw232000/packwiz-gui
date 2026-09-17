@@ -224,7 +224,7 @@ function App() {
             onClick={() => setView('git')}
           >
             <GitBranch size={18} />
-            GitHub Push
+            GitHub &amp; Branches
           </button>
 
           <div style={{ flex: 1 }}></div>

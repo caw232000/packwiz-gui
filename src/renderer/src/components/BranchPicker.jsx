@@ -7,7 +7,7 @@ import { useEscapeKey, useOutsideClick, useFocusTrap } from '../lib/hooks'
  * switching here is what lets a loadout be tried on a test branch before it is
  * merged into main and reaches everyone.
  */
-export default function BranchPicker({ onSwitched }) {
+export default function BranchPicker({ onSwitched, refreshKey = 0 }) {
   const [state, setState] = useState(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -30,9 +30,10 @@ export default function BranchPicker({ onSwitched }) {
     setState(res)
   }, [])
 
+  // Reload when git state changes elsewhere on the tab, not just on mount.
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, refreshKey])
 
   const switchTo = async (name, create = false) => {
     setBusy(true)

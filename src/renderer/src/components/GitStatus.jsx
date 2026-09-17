@@ -45,6 +45,8 @@ export default function GitStatus({ onRefresh }) {
   const [message, setMessage] = useState(null)
   // True while the background fetch after opening the tab is still running.
   const [fetching, setFetching] = useState(false)
+  // Bumped whenever git state changes, so the branch components reload.
+  const [gitVersion, setGitVersion] = useState(0)
   const [confirmForget, setConfirmForget] = useState(false)
   // Files that look like secrets, held until the user confirms the push.
   const [sensitiveFiles, setSensitiveFiles] = useState(null)
@@ -59,6 +61,10 @@ export default function GitStatus({ onRefresh }) {
     const res = await window.api.gitStatus({ fetch: true })
     setStatus(res)
     setLoading(false)
+    // The branch components hold their own copy of the branch list, which
+    // includes the uncommitted count. Without this they kept showing the state
+    // from when the tab was opened until something unmounted them.
+    setGitVersion((v) => v + 1)
   }
 
   useEffect(() => {
@@ -485,6 +491,7 @@ export default function GitStatus({ onRefresh }) {
               <h3 style={{ margin: 0 }}>Pending Changes</h3>
               <div style={{ marginTop: '0.35rem' }}>
                 <BranchPicker
+                  refreshKey={gitVersion}
                   onSwitched={() => {
                     checkStatus()
                     if (onRefresh) onRefresh()
@@ -638,6 +645,7 @@ export default function GitStatus({ onRefresh }) {
           </div>
 
           <MergeBranch
+            refreshKey={gitVersion}
             onChanged={() => {
               checkStatus()
               if (onRefresh) onRefresh()

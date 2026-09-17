@@ -15,7 +15,7 @@ import { safeExternalUrl } from '../../../shared/links'
  * Promote one branch into another: either merged locally and pushed, or opened
  * as a pull request on GitHub for review first.
  */
-export default function MergeBranch({ onChanged }) {
+export default function MergeBranch({ onChanged, refreshKey = 0 }) {
   const [branches, setBranches] = useState(null)
   const [repoInfo, setRepoInfo] = useState(null)
   const [from, setFrom] = useState('')
@@ -40,9 +40,11 @@ export default function MergeBranch({ onChanged }) {
     }
   }, [])
 
+  // refreshKey changes after a push, pull, merge or branch switch elsewhere on
+  // the tab; the uncommitted count shown below comes from this data.
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, refreshKey])
 
   if (!branches) {
     return (
