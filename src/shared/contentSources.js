@@ -38,3 +38,6 @@ export function isValidSlug(slug) {
     typeof slug === 'string' && slug.length <= 128 && /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(slug)
   )
 }
+
+/** The longest description the app writes into a file's [option] table. */
+export const OPTION_DESCRIPTION_MAX = 500

@@ -16,6 +16,7 @@ import {
 import * as modrinth from './modrinth'
 import * as gitOps from './git'
 import * as github from './github'
+import { readModOption, setModOption } from './modOption'
 import { isValidSlug, contentSourceOf } from '../shared/contentSources'
 import { isHttpsGithubRepoUrl } from '../shared/repo'
 
@@ -277,6 +278,50 @@ export function setupHandlers() {
   ipcMain.handle('packwiz-set-pinned', async (event, { slug, pinned } = {}) => {
     if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
     return runPackwiz([pinned ? 'pin' : 'unpin', slug])
+  })
+
+  // packwiz has no command for the [option] table, so the file is edited here
+  // and packwiz refresh then records its new hash in index.toml.
+  ipcMain.handle('packwiz-set-option', async (event, opts = {}) => {
+    const { slug, optional, default: enabledByDefault, description } = opts
+    if (!projectPath) return noProject()
+    if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
+
+    const file = CONTENT_FOLDERS.map(({ folder }) =>
+      path.join(projectPath, folder, `${slug}.pw.toml`)
+    ).find((candidate) => fs.existsSync(candidate))
+    if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
+
+    let original
+    let updated
+    try {
+      original = fs.readFileSync(file, 'utf8')
+      updated = setModOption(original, {
+        optional: optional === true,
+        default: enabledByDefault === true,
+        description
+      })
+    } catch (err) {
+      return { success: false, error: err.message }
+    }
+    if (updated === original) return { success: true, stdout: '', stderr: '', error: '' }
+
+    try {
+      fs.writeFileSync(file, updated)
+    } catch (err) {
+      return { success: false, error: err.message }
+    }
+
+    const res = await runPackwiz(['refresh'])
+    if (!res.success) {
+      // Put the file back so it still matches the hash index.toml holds for it.
+      try {
+        fs.writeFileSync(file, original)
+      } catch {
+        /* the refresh error below is the one worth reporting */
+      }
+    }
+    return res
   })
 
   // PackWiz Init - every value is passed as a flag so packwiz never prompts.
@@ -788,6 +833,7 @@ export function setupHandlers() {
               versionId: data.update?.modrinth?.version || null,
               side: data.side,
               pinned: !!data.pin,
+              option: readModOption(data),
               source
             })
           } catch {
@@ -802,6 +848,7 @@ export function setupHandlers() {
               versionId: null,
               side: null,
               pinned: false,
+              option: null,
               source: 'unknown',
               error: 'Invalid TOML'
             })

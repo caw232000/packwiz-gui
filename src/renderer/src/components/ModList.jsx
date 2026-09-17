@@ -2,6 +2,7 @@ import { useState, useRef } from 'react'
 import ModSearch from './ModSearch'
 import Banner from './Banner'
 import ConfirmDialog from './ConfirmDialog'
+import ModOptionDialog from './ModOptionDialog'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { contentSourceOf } from '../../../shared/contentSources'
 import {
@@ -16,7 +17,8 @@ import {
   ArrowUpCircle,
   Pin,
   PinOff,
-  Square
+  Square,
+  ListChecks
 } from 'lucide-react'
 
 const KIND_LABELS = {
@@ -57,6 +59,8 @@ export default function ModList({ mods, onRefresh }) {
   const importDialogRef = useFocusTrap(showImportModal)
 
   const [confirmRemove, setConfirmRemove] = useState(null)
+  const [editOption, setEditOption] = useState(null)
+  const [savingOption, setSavingOption] = useState(false)
 
   const installedSlugs = new Set(mods.map((m) => m.slug))
 
@@ -83,6 +87,16 @@ export default function ModList({ mods, onRefresh }) {
     setBusyAction(null)
     if (res.success) onRefresh()
     else fail(`Could not ${mod.pinned ? 'unpin' : 'pin'} "${mod.name}"`, res.error)
+  }
+
+  const handleSaveOption = async (mod, option) => {
+    setSavingOption(true)
+    setBanner(null)
+    const res = await window.api.packwizSetOption({ slug: mod.slug, ...option })
+    setSavingOption(false)
+    setEditOption(null)
+    if (res.success) onRefresh()
+    else fail(`Could not change whether "${mod.name}" is optional`, res.error)
   }
 
   const handleCheckUpdates = async () => {
@@ -329,7 +343,7 @@ export default function ModList({ mods, onRefresh }) {
               <th>File</th>
               <th>Source</th>
               <th>Side</th>
-              <th style={{ width: '130px' }}>Actions</th>
+              <th style={{ width: '170px' }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -355,6 +369,20 @@ export default function ModList({ mods, onRefresh }) {
                         }}
                       >
                         {KIND_LABELS[mod.kind]}
+                      </span>
+                    )}
+                    {mod.option && (
+                      <span
+                        className="status-badge"
+                        title={mod.option.description || undefined}
+                        style={{
+                          background: 'rgba(20, 184, 166, 0.12)',
+                          color: '#14b8a6',
+                          border: '1px solid rgba(20, 184, 166, 0.25)',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {mod.option.default ? 'Optional' : 'Optional · off'}
                       </span>
                     )}
                   </div>
@@ -404,6 +432,25 @@ export default function ModList({ mods, onRefresh }) {
                       )}
                     </button>
                   )}
+                  <button
+                    onClick={() => setEditOption(mod)}
+                    disabled={busyAction === mod.slug || !!mod.error}
+                    title={
+                      mod.option
+                        ? 'Optional: change how players can choose this file'
+                        : 'Make optional: let players choose whether to install this'
+                    }
+                    aria-label={`Optional settings for ${mod.name}`}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: mod.option ? '#14b8a6' : 'var(--text-secondary)',
+                      cursor: 'pointer',
+                      padding: '0.5rem'
+                    }}
+                  >
+                    <ListChecks size={16} />
+                  </button>
                   <button
                     onClick={() => handleTogglePin(mod)}
                     disabled={busyAction === mod.slug}
@@ -468,6 +515,15 @@ export default function ModList({ mods, onRefresh }) {
           </code>{' '}
           from the pack.
         </ConfirmDialog>
+      )}
+
+      {editOption && (
+        <ModOptionDialog
+          mod={editOption}
+          busy={savingOption}
+          onCancel={() => setEditOption(null)}
+          onSave={(option) => handleSaveOption(editOption, option)}
+        />
       )}
 
       {/* Import Modal */}

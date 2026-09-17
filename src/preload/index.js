@@ -15,6 +15,7 @@ const api = {
   packwizRemove: (slug) => ipcRenderer.invoke('packwiz-remove', slug),
   packwizAddUrl: (url) => ipcRenderer.invoke('packwiz-add-url', url),
   packwizSetPinned: (opts) => ipcRenderer.invoke('packwiz-set-pinned', opts),
+  packwizSetOption: (opts) => ipcRenderer.invoke('packwiz-set-option', opts),
   packwizUpdateAll: () => ipcRenderer.invoke('packwiz-update-all'),
   packwizUpdateOne: (slug) => ipcRenderer.invoke('packwiz-update-one', slug),
   checkUpdates: () => ipcRenderer.invoke('check-updates'),

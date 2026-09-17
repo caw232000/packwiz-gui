@@ -66,6 +66,9 @@ source by the [Release workflow](.github/workflows/release.yml).
 - **Manage content** - mods, resource packs and shader packs in one list. Check
   for updates and apply them one at a time or all at once; pinned files are
   left alone.
+- **Optional files** - mark a mod, resource pack or shader as optional, with a
+  description and whether it starts switched on. packwiz-installer lets players
+  choose, and Modrinth and CurseForge exports carry the setting.
 - **Bulk import** - paste or load an exported modlist (for example from Prism
   Launcher) and install every Modrinth and CurseForge link in it.
 - **GitHub sync** - see exactly which files a push will contain, bump the pack
