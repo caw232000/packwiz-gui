@@ -203,10 +203,6 @@ Security Policy sets `connect-src 'none'`, and every privileged action goes
 through a named IPC handler. packwiz runs through `execFile` with an argument
 array, never a shell, so mod URLs and file names cannot inject commands.
 
-## Security
-
-Please report vulnerabilities privately - see [SECURITY.md](SECURITY.md).
-
 ## Contributing
 
 Issues and pull requests are welcome. Before opening a pull request, run
