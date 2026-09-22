@@ -294,12 +294,17 @@ export function setupHandlers() {
       (candidate) => fs.existsSync(candidate)
     ) || null
 
-  // packwiz has no command for the [option] table, so the file is edited here
-  // and packwiz refresh then records its new hash in index.toml.
-  ipcMain.handle('packwiz-set-option', async (event, opts = {}) => {
-    const { slug, optional, default: enabledByDefault, description } = opts
+  // packwiz has no command for the [option] table or for changing which side a
+  // file installs on, so the file is edited here and packwiz refresh then
+  // records its new hash in index.toml. Both are written in one pass, so a
+  // dialog that changes them together costs a single refresh.
+  ipcMain.handle('packwiz-set-file-settings', async (event, opts = {}) => {
+    const { slug, side, optional, default: enabledByDefault, description } = opts
     if (!projectPath) return noProject()
     if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
+    if (side !== undefined && !SIDES.includes(side)) {
+      return { success: false, error: `"${side}" is not a side packwiz understands.` }
+    }
 
     const file = modFilePath(slug)
     if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
@@ -313,6 +318,7 @@ export function setupHandlers() {
         default: enabledByDefault === true,
         description
       })
+      if (side !== undefined) updated = setModSide(updated, side)
     } catch (err) {
       return { success: false, error: err.message }
     }

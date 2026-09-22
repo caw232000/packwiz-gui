@@ -186,6 +186,26 @@ select {
   border: 1px solid rgba(168, 85, 247, 0.25);
 }
 
+/* The side badge is a button that opens the file settings dialog, so it keeps
+   the badge look but gains the browser's button behaviour. */
+button.side-button {
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease;
+}
+
+/* A ring in the badge's own colour: brightness alone is invisible against
+   these dark translucent backgrounds. */
+button.side-button:hover:not(:disabled) {
+  box-shadow: 0 0 0 1px currentColor;
+}
+
+button.side-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 /* Sidebar entries are real buttons, so reset the browser's button styling. */
 button.nav-item {
   width: 100%;

@@ -1,23 +1,41 @@
 import { useState } from 'react'
-import { ListChecks, RefreshCw } from 'lucide-react'
+import { SlidersHorizontal, RefreshCw } from 'lucide-react'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { OPTION_DESCRIPTION_MAX } from '../../../shared/contentSources'
+import { SIDE_CHOICES, isSide } from '../lib/sides'
 
+// One shape for every section: a title, an explanation, then the controls. The
+// sizes are defined once here so the sections cannot drift apart.
+const section = { marginBottom: '1.5rem' }
+const sectionTitle = { display: 'block', fontSize: '0.95rem', fontWeight: 600 }
+const hint = {
+  fontSize: '0.8rem',
+  color: 'var(--text-secondary)',
+  lineHeight: 1.5,
+  marginTop: '0.2rem'
+}
 const checkRow = {
   display: 'flex',
-  alignItems: 'flex-start',
+  alignItems: 'center',
   gap: '0.6rem',
-  marginBottom: '0.9rem',
+  marginTop: '0.7rem',
+  fontSize: '0.85rem',
   cursor: 'pointer'
 }
-
-const hint = { fontSize: '0.8rem', color: 'var(--text-secondary)' }
+const subLabel = {
+  display: 'block',
+  fontSize: '0.8rem',
+  color: 'var(--text-secondary)',
+  marginTop: '1rem'
+}
 
 /**
- * Edit a file's packwiz [option] table: whether players may leave it out,
- * whether it starts switched on, and the description they choose by.
+ * The settings packwiz keeps in a file's own .pw.toml and has no command for:
+ * which side it installs on, and the [option] table that lets players leave it
+ * out.
  */
-export default function ModOptionDialog({ mod, busy = false, onSave, onCancel }) {
+export default function ModFileDialog({ mod, busy = false, onSave, onCancel }) {
+  const [side, setSide] = useState(isSide(mod.side) ? mod.side : 'both')
   const [optional, setOptional] = useState(!!mod.option)
   // A file being made optional starts switched on, so exports and installers
   // keep including it until a player turns it off.
@@ -29,7 +47,7 @@ export default function ModOptionDialog({ mod, busy = false, onSave, onCancel })
 
   const submit = (e) => {
     e.preventDefault()
-    onSave({ optional, default: enabledByDefault, description })
+    onSave({ side, optional, default: enabledByDefault, description })
   }
 
   return (
@@ -53,7 +71,7 @@ export default function ModOptionDialog({ mod, busy = false, onSave, onCancel })
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="mod-option-title"
+        aria-labelledby="mod-file-title"
         className="card"
         onSubmit={submit}
         style={{
@@ -68,68 +86,79 @@ export default function ModOptionDialog({ mod, busy = false, onSave, onCancel })
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
-            marginBottom: '0.9rem'
+            marginBottom: '1.5rem'
           }}
         >
-          <ListChecks size={20} style={{ flexShrink: 0, color: 'var(--accent)' }} />
-          <h3 id="mod-option-title" style={{ margin: 0 }}>
-            {mod.name}: optional
+          <SlidersHorizontal size={20} style={{ flexShrink: 0, color: 'var(--accent)' }} />
+          <h3 id="mod-file-title" style={{ margin: 0 }}>
+            {mod.name}
           </h3>
         </div>
 
-        <p
-          style={{
-            color: 'var(--text-secondary)',
-            fontSize: '0.9rem',
-            lineHeight: 1.5,
-            marginBottom: '1.2rem'
-          }}
-        >
-          Players can leave an optional file out. packwiz-installer asks which ones to install,
-          Modrinth exports mark them optional, and CurseForge exports include them switched off
-          unless they are on by default.
-        </p>
+        <div style={section}>
+          <label>
+            <span style={sectionTitle}>Side</span>
+            <span style={hint}>
+              Where this file installs. packwiz sets it when the file is added, from the mod&apos;s
+              own metadata where there is any; override it here when that is wrong.
+            </span>
+            <select
+              data-autofocus
+              value={side}
+              onChange={(e) => setSide(e.target.value)}
+              disabled={busy}
+            >
+              {SIDE_CHOICES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
 
-        <label style={checkRow}>
-          <input
-            type="checkbox"
-            data-autofocus
-            checked={optional}
-            onChange={(e) => setOptional(e.target.checked)}
-            disabled={busy}
-            style={{ width: 'auto', marginTop: '0.15rem' }}
-          />
-          <span>
-            <strong>Optional</strong>
-            <div style={hint}>Players can choose not to install this file.</div>
+        <div style={section}>
+          <span style={sectionTitle}>Optional</span>
+          <span style={hint}>
+            packwiz-installer asks players which optional files to install. Modrinth exports mark
+            them optional, and CurseForge exports include them switched off unless they are on by
+            default.
           </span>
-        </label>
 
-        <label style={{ ...checkRow, opacity: optional ? 1 : 0.5 }}>
-          <input
-            type="checkbox"
-            checked={optional && enabledByDefault}
-            onChange={(e) => setEnabledByDefault(e.target.checked)}
-            disabled={busy || !optional}
-            style={{ width: 'auto', marginTop: '0.15rem' }}
-          />
-          <span>
-            <strong>On by default</strong>
-            <div style={hint}>Selected unless the player turns it off.</div>
-          </span>
-        </label>
+          <label style={checkRow}>
+            <input
+              type="checkbox"
+              checked={optional}
+              onChange={(e) => setOptional(e.target.checked)}
+              disabled={busy}
+              style={{ width: 'auto', margin: 0 }}
+            />
+            Players can choose not to install this file
+          </label>
 
-        <label style={{ display: 'block', marginBottom: '1.5rem', opacity: optional ? 1 : 0.5 }}>
-          <strong>Description</strong>
-          <div style={hint}>Shown to players when they choose.</div>
-          <input
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            maxLength={OPTION_DESCRIPTION_MAX}
-            placeholder="e.g. Better performance on low-end PCs"
-            disabled={busy || !optional}
-          />
-        </label>
+          <label style={{ ...checkRow, opacity: optional ? 1 : 0.5 }}>
+            <input
+              type="checkbox"
+              checked={optional && enabledByDefault}
+              onChange={(e) => setEnabledByDefault(e.target.checked)}
+              disabled={busy || !optional}
+              style={{ width: 'auto', margin: 0 }}
+            />
+            Start switched on, unless a player turns it off
+          </label>
+
+          <label style={{ opacity: optional ? 1 : 0.5 }}>
+            <span style={subLabel}>Description, shown to players when they choose</span>
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={OPTION_DESCRIPTION_MAX}
+              placeholder="e.g. Better performance on low-end PCs"
+              disabled={busy || !optional}
+              style={{ marginTop: '0.3rem' }}
+            />
+          </label>
+        </div>
 
         <div style={{ display: 'flex', gap: '1rem' }}>
           <button

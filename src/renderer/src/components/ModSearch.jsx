@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import ModPreview from './ModPreview'
 import ErrorBoundary from './ErrorBoundary'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
+import { SIDE_CHOICES } from '../lib/sides'
 import { contentSourceOf, externalFileUrl, DISPLAY_NAME_MAX } from '../../../shared/contentSources'
 import {
   Package,
@@ -32,12 +33,6 @@ const compactNumber = (n) => {
 }
 
 const isUrl = (text) => /^https?:\/\//i.test(text.trim())
-
-const SIDE_CHOICES = [
-  { value: 'both', label: 'Client and server' },
-  { value: 'client', label: 'Client only' },
-  { value: 'server', label: 'Server only' }
-]
 
 const urlPanel = {
   display: 'flex',

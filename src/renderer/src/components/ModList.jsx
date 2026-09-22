@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import ModSearch from './ModSearch'
 import Banner from './Banner'
 import ConfirmDialog from './ConfirmDialog'
-import ModOptionDialog from './ModOptionDialog'
+import ModFileDialog from './ModFileDialog'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { contentSourceOf } from '../../../shared/contentSources'
 import {
@@ -18,7 +18,7 @@ import {
   Pin,
   PinOff,
   Square,
-  ListChecks
+  SlidersHorizontal
 } from 'lucide-react'
 
 const KIND_LABELS = {
@@ -67,8 +67,8 @@ export default function ModList({ mods, onRefresh }) {
   const importDialogRef = useFocusTrap(showImportModal)
 
   const [confirmRemove, setConfirmRemove] = useState(null)
-  const [editOption, setEditOption] = useState(null)
-  const [savingOption, setSavingOption] = useState(false)
+  const [editFile, setEditFile] = useState(null)
+  const [savingFile, setSavingFile] = useState(false)
 
   const installedSlugs = new Set(mods.map((m) => m.slug))
 
@@ -97,14 +97,14 @@ export default function ModList({ mods, onRefresh }) {
     else fail(`Could not ${mod.pinned ? 'unpin' : 'pin'} "${mod.name}"`, res.error)
   }
 
-  const handleSaveOption = async (mod, option) => {
-    setSavingOption(true)
+  const handleSaveFile = async (mod, settings) => {
+    setSavingFile(true)
     setBanner(null)
-    const res = await window.api.packwizSetOption({ slug: mod.slug, ...option })
-    setSavingOption(false)
-    setEditOption(null)
+    const res = await window.api.packwizSetFileSettings({ slug: mod.slug, ...settings })
+    setSavingFile(false)
+    setEditFile(null)
     if (res.success) onRefresh()
-    else fail(`Could not change whether "${mod.name}" is optional`, res.error)
+    else fail(`Could not change the settings for "${mod.name}"`, res.error)
   }
 
   // Direct-URL files have no update metadata, so packwiz cannot update them:
@@ -440,9 +440,18 @@ export default function ModList({ mods, onRefresh }) {
                   {SOURCE_LABELS[mod.source] || SOURCE_LABELS.unknown}
                 </td>
                 <td>
-                  <span className={`status-badge side-${mod.side || 'both'}`}>
+                  {/* A button, not a badge: the side is editable, and a label
+                      that looks inert invites a click that does nothing. */}
+                  <button
+                    type="button"
+                    className={`status-badge side-${mod.side || 'both'} side-button`}
+                    onClick={() => setEditFile(mod)}
+                    disabled={busyAction === mod.slug || !!mod.error}
+                    title="Change which side this installs on"
+                    aria-label={`Side: ${mod.side || 'both'}. Change settings for ${mod.name}`}
+                  >
                     {mod.side || 'both'}
-                  </span>
+                  </button>
                 </td>
                 <td>
                   {updates?.[mod.slug]?.outdated && (
@@ -487,14 +496,10 @@ export default function ModList({ mods, onRefresh }) {
                     </button>
                   )}
                   <button
-                    onClick={() => setEditOption(mod)}
+                    onClick={() => setEditFile(mod)}
                     disabled={busyAction === mod.slug || !!mod.error}
-                    title={
-                      mod.option
-                        ? 'Optional: change how players can choose this file'
-                        : 'Make optional: let players choose whether to install this'
-                    }
-                    aria-label={`Optional settings for ${mod.name}`}
+                    title="Settings: which side this installs on, and whether players can leave it out"
+                    aria-label={`Settings for ${mod.name}`}
                     style={{
                       background: 'transparent',
                       border: 'none',
@@ -503,7 +508,7 @@ export default function ModList({ mods, onRefresh }) {
                       padding: '0.5rem'
                     }}
                   >
-                    <ListChecks size={16} />
+                    <SlidersHorizontal size={16} />
                   </button>
                   <button
                     onClick={() => handleTogglePin(mod)}
@@ -571,12 +576,15 @@ export default function ModList({ mods, onRefresh }) {
         </ConfirmDialog>
       )}
 
-      {editOption && (
-        <ModOptionDialog
-          mod={editOption}
-          busy={savingOption}
-          onCancel={() => setEditOption(null)}
-          onSave={(option) => handleSaveOption(editOption, option)}
+      {editFile && (
+        <ModFileDialog
+          // A fresh dialog per file: its fields are seeded from the mod once,
+          // when it mounts.
+          key={editFile.slug}
+          mod={editFile}
+          busy={savingFile}
+          onCancel={() => setEditFile(null)}
+          onSave={(settings) => handleSaveFile(editFile, settings)}
         />
       )}
 

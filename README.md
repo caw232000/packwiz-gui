@@ -70,9 +70,11 @@ source by the [Release workflow](.github/workflows/release.yml).
   https link, with its own name and side. These carry no update information, so
   a fetch-again button picks up a new build at the same link and keeps the side
   and optional settings.
-- **Optional files** - mark a mod, resource pack or shader as optional, with a
-  description and whether it starts switched on. packwiz-installer lets players
-  choose, and Modrinth and CurseForge exports carry the setting.
+- **File settings** - mark a mod, resource pack or shader as optional, with a
+  description and whether it starts switched on; packwiz-installer lets players
+  choose, and Modrinth and CurseForge exports carry the setting. The same
+  dialog overrides the client/server/both side a file installs on, for when the
+  one Modrinth or CurseForge supplied is wrong.
 - **Bulk import** - paste or load an exported modlist (for example from Prism
   Launcher) and install every Modrinth and CurseForge link in it.
 - **GitHub sync** - see exactly which files a push will contain, bump the pack
