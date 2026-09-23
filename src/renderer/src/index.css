@@ -206,6 +206,198 @@ button.side-button:disabled {
   opacity: 0.6;
 }
 
+/* A link inside text that opens a Help article, or an (i) answer's "Learn more". */
+button.help-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The (i) buttons: a short answer in a popover anchored to the button. */
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.info-tip-button {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 0 0.2rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.info-tip-button:hover,
+.info-tip-button[aria-expanded='true'] {
+  color: var(--accent);
+}
+
+/* Opaque, unlike .card: it floats over content. */
+.info-tip-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 10005;
+  width: 260px;
+  padding: 0.75rem 0.85rem;
+  background: #1e293b;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  color: var(--text-secondary);
+}
+
+.info-tip-popover.right {
+  left: auto;
+  right: 0;
+}
+
+.info-tip-text {
+  display: block;
+  margin-bottom: 0.4rem;
+}
+
+/* The Help tab: an article list beside the article. */
+/* Sized so the article keeps a readable width at the app's 940px minimum. */
+.help-layout {
+  display: flex;
+  gap: 1.25rem;
+  align-items: flex-start;
+}
+
+/* Pinned while the article scrolls, and scrollable itself: on a short window
+   the list is taller than the screen, and its last entries were unreachable. */
+.help-nav {
+  flex: 0 0 200px;
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 4rem);
+  overflow-y: auto;
+}
+
+/* The default window and anything wider: room for most titles on one line. */
+@media (min-width: 1150px) {
+  .help-nav {
+    flex-basis: 240px;
+  }
+}
+
+.help-nav-group {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  margin: 0 0 0.35rem 0.6rem;
+}
+
+.help-nav-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  font-size: 0.95rem;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.help-nav-item:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.help-nav-item.active {
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.2);
+}
+
+.help-article {
+  flex: 1;
+  min-width: 0;
+  max-width: 760px;
+  font-size: 0.92rem;
+}
+
+/* The share card as it sits inside a Help article. */
+.share-inline {
+  padding: 1rem;
+  margin: 0 0 0.75rem 0;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 0.6rem;
+  background: rgba(56, 189, 248, 0.04);
+}
+
+.share-warning {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0 0 0.6rem 0;
+  font-size: 0.8rem;
+  color: var(--warning);
+}
+
+/* Code in Help articles, with a Copy button beside it. Beside rather than on
+   top: a long command scrolls sideways, and an overlaid button covered its end. */
+.code-block {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0 0 0.75rem 0;
+}
+
+/* Wrapped, not scrolled: a command someone is about to paste should be
+   readable in full, and a sideways scroll hid the end of pack links. */
+.code-block pre {
+  flex: 1;
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 0.75rem;
+  border-radius: 0.4rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+.code-copy {
+  flex-shrink: 0;
+  margin-top: 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.5rem;
+  cursor: pointer;
+}
+
+.code-copy:hover {
+  color: var(--text-primary);
+}
+
 /* How many files each content entry in the sidebar holds. */
 .nav-count {
   margin-left: auto;

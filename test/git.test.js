@@ -15,7 +15,9 @@ import {
   deleteRemoteBranch,
   mergeBranch,
   pullBranch,
-  isSshAuthFailure
+  isSshAuthFailure,
+  repoPrefix,
+  remoteDefaultBranch
 } from '../src/main/git.js'
 
 // These suites drive real git against throwaway local repositories.
@@ -349,6 +351,32 @@ describe.skipIf(!hasGit)('pullBranch', () => {
     expect(fs.readFileSync(path.join(otherDir, 'shared.txt'), 'utf8').trim()).toBe(
       'from this computer'
     )
+  })
+})
+
+describe.skipIf(!hasGit)('share link details', () => {
+  it('finds no folder prefix for a pack at the repository root', async () => {
+    const { git } = await fixture()
+    expect(await repoPrefix(git)).toBe('')
+  })
+
+  it('finds the folder a pack sits in', async () => {
+    const { work } = await fixture()
+    const packDir = path.join(work, 'packs', 'mine')
+    fs.mkdirSync(packDir, { recursive: true })
+    expect(await repoPrefix(simpleGit(packDir))).toBe('packs/mine/')
+  })
+
+  it('knows no default branch for a repository created locally and pushed', async () => {
+    const { git } = await fixture()
+    expect(await remoteDefaultBranch(git)).toBeNull()
+  })
+
+  it('learns the default branch from origin when cloned', async () => {
+    const { root, origin } = await fixture()
+    const clone = path.join(root, 'clone')
+    await simpleGit().clone(origin, clone)
+    expect(await remoteDefaultBranch(simpleGit(clone))).toBe('main')
   })
 })
 

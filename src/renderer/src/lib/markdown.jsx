@@ -100,7 +100,10 @@ const INLINE = new RegExp(
   'g'
 )
 
-function renderInline(rawText, keyBase, depth = 0) {
+// A link to another Help article, such as [Branches](help:branches).
+const HELP_LINK = /^help:([a-z0-9-]+)$/
+
+function renderInline(rawText, keyBase, depth = 0, opts = {}) {
   const text = depth === 0 ? dropImages(rawText) : rawText
   const nodes = []
   let last = 0
@@ -109,7 +112,8 @@ function renderInline(rawText, keyBase, depth = 0) {
 
   // Emphasis nests (**_like this_**), so recurse into captured content. Depth
   // is bounded because each level strips the markers it matched.
-  const inner = (content, key) => (depth < 4 ? renderInline(content, key, depth + 1) : content)
+  const inner = (content, key) =>
+    depth < 4 ? renderInline(content, key, depth + 1, opts) : content
 
   // A fresh matcher per call: INLINE carries the /g flag, so sharing it between
   // the outer loop and a recursive call corrupts lastIndex and never terminates.
@@ -121,7 +125,22 @@ function renderInline(rawText, keyBase, depth = 0) {
     const [, linkText, linkUrl, code, bold1, bold2, ital1, ital2] = match
     const key = `${keyBase}-i${i++}`
 
-    if (linkText && linkUrl) {
+    // help: links only become links where the caller handles them (the Help
+    // tab). Anywhere else, Modrinth bodies included, they stay plain text.
+    const helpId = opts.onHelpLink ? HELP_LINK.exec(linkUrl || '')?.[1] : null
+
+    if (linkText && helpId) {
+      nodes.push(
+        <button
+          key={key}
+          type="button"
+          className="help-link"
+          onClick={() => opts.onHelpLink(helpId)}
+        >
+          {inner(linkText, key)}
+        </button>
+      )
+    } else if (linkText && linkUrl) {
       if (isSafeHref(linkUrl)) {
         nodes.push(
           <a
@@ -164,15 +183,43 @@ function renderInline(rawText, keyBase, depth = 0) {
 
 const HEADING_SIZES = ['1.25rem', '1.15rem', '1.05rem', '1rem', '0.95rem', '0.9rem']
 
+const codeStyle = {
+  background: 'rgba(0,0,0,0.35)',
+  padding: '0.75rem',
+  borderRadius: '0.4rem',
+  overflowX: 'auto',
+  fontSize: '0.8rem',
+  margin: '0 0 0.75rem 0'
+}
+
 /**
- * Render a Modrinth body as React elements.
- * Returns null when there is nothing readable to show.
+ * Render Markdown as React elements. Returns null when there is nothing
+ * readable to show.
+ *
+ * With no options this is the Modrinth-body renderer described above. The
+ * Help tab, whose articles ship with the app, opts into three extras:
+ * - trusted: skip the HTML stripping, which would otherwise eat text such as
+ *   "<your pack link>". React still escapes everything, so this adds no markup.
+ * - onHelpLink: called with an article id when a help: link is chosen.
+ * - CodeBlock: a component to render fenced code with, given `code`.
  */
-export function renderMarkdown(source) {
+export function renderMarkdown(
+  source,
+  { trusted = false, onHelpLink = null, CodeBlock = null } = {}
+) {
   if (!source || typeof source !== 'string') return null
 
-  const text = stripHtml(source.slice(0, MAX_BODY))
+  const text = trusted ? source : stripHtml(source.slice(0, MAX_BODY))
   const lines = text.split('\n')
+  const inline = (content, keyBase) => renderInline(content, keyBase, 0, { onHelpLink })
+  const codeBlock = (code, blockKey) =>
+    CodeBlock ? (
+      <CodeBlock key={blockKey} code={code} />
+    ) : (
+      <pre key={blockKey} style={codeStyle}>
+        {code}
+      </pre>
+    )
 
   const blocks = []
   let paragraph = []
@@ -187,7 +234,7 @@ export function renderMarkdown(source) {
     if (!joined) return
     blocks.push(
       <p key={`p${key++}`} style={{ margin: '0 0 0.75rem 0', lineHeight: 1.6 }}>
-        {renderInline(joined, `p${key}`)}
+        {inline(joined, `p${key}`)}
       </p>
     )
   }
@@ -202,7 +249,7 @@ export function renderMarkdown(source) {
       <Tag key={`l${key++}`} style={{ margin: '0 0 0.75rem 1.25rem', lineHeight: 1.6 }}>
         {items.map((item, idx) => (
           <li key={idx} style={{ marginBottom: '0.2rem' }}>
-            {renderInline(item, `l${key}-${idx}`)}
+            {inline(item, `l${key}-${idx}`)}
           </li>
         ))}
       </Tag>
@@ -224,21 +271,7 @@ export function renderMarkdown(source) {
         flushAll()
         fence = []
       } else {
-        blocks.push(
-          <pre
-            key={`c${key++}`}
-            style={{
-              background: 'rgba(0,0,0,0.35)',
-              padding: '0.75rem',
-              borderRadius: '0.4rem',
-              overflowX: 'auto',
-              fontSize: '0.8rem',
-              margin: '0 0 0.75rem 0'
-            }}
-          >
-            {fence.join('\n')}
-          </pre>
-        )
+        blocks.push(codeBlock(fence.join('\n'), `c${key++}`))
         fence = null
       }
       continue
@@ -267,7 +300,7 @@ export function renderMarkdown(source) {
             color: 'var(--text-primary)'
           }}
         >
-          {renderInline(heading[2], `h${key}`)}
+          {inline(heading[2], `h${key}`)}
         </div>
       )
       continue
@@ -297,7 +330,7 @@ export function renderMarkdown(source) {
             color: 'var(--text-secondary)'
           }}
         >
-          {renderInline(quote[1], `q${key}`)}
+          {inline(quote[1], `q${key}`)}
         </blockquote>
       )
       continue
@@ -321,14 +354,7 @@ export function renderMarkdown(source) {
   }
 
   if (fence !== null && fence.length) {
-    blocks.push(
-      <pre
-        key={`c${key++}`}
-        style={{ background: 'rgba(0,0,0,0.35)', padding: '0.75rem', borderRadius: '0.4rem' }}
-      >
-        {fence.join('\n')}
-      </pre>
-    )
+    blocks.push(codeBlock(fence.join('\n'), `c${key++}`))
   }
   flushAll()
 

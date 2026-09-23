@@ -16,6 +16,7 @@ import Banner from './Banner'
 import ChangedFiles from './ChangedFiles'
 import VersionBump from './VersionBump'
 import MergeBranch from './MergeBranch'
+import ShareCard from './ShareCard'
 import PasteButton from './PasteButton'
 import ConfirmDialog from './ConfirmDialog'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
@@ -695,6 +696,9 @@ export default function GitStatus({ onRefresh }) {
           </div>
         </div>
       </div>
+
+      {/* Full width: pack links are long, and the columns above are narrow. */}
+      <ShareCard refreshKey={gitVersion} />
 
       {/* Auth Failed Modal */}
       {showTokenModal && (

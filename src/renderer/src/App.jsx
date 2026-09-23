@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
+  CircleHelp,
   Package,
   GitBranch,
   FolderGit2,
@@ -19,6 +20,9 @@ import InitPack from './components/InitPack'
 import CloneRepo from './components/CloneRepo'
 import Banner from './components/Banner'
 import ErrorBoundary from './components/ErrorBoundary'
+import Help from './components/Help'
+import { HelpContext } from './lib/help'
+import { ARTICLES, DEFAULT_ARTICLE } from './help'
 
 // Each kind of content gets its own sidebar entry, all rendering the same list.
 const CONTENT_VIEWS = [
@@ -36,6 +40,14 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [showClone, setShowClone] = useState(false)
   const [notice, setNotice] = useState(null)
+  const [helpArticle, setHelpArticle] = useState(DEFAULT_ARTICLE)
+
+  // Opens the Help tab at an article; (i) buttons reach this through context.
+  const openHelp = useCallback((id) => {
+    setHelpArticle(ARTICLES[id] ? id : DEFAULT_ARTICLE)
+    setView('help')
+  }, [])
+  const helpContext = useMemo(() => ({ openHelp }), [openHelp])
 
   const reloadData = async () => {
     setLoading(true)
@@ -80,6 +92,9 @@ function App() {
   }, [])
 
   const renderContent = () => {
+    // Help is always reachable: it is most useful before a pack is open.
+    if (view === 'help') return <Help articleId={helpArticle} onNavigate={setHelpArticle} />
+
     // Stage 1: No project selected. Settings stays reachable, so packwiz can be
     // located before any folder is open.
     if (!projectPath && view !== 'settings') {
@@ -125,6 +140,12 @@ function App() {
           >
             Already have this pack on GitHub? Cloning downloads it here so you can edit from this
             computer.
+          </p>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '0.5rem' }}>
+            New to packwiz?{' '}
+            <button type="button" className="help-link" onClick={() => openHelp('getting-started')}>
+              Read Getting started
+            </button>
           </p>
         </div>
       )
@@ -216,108 +237,120 @@ function App() {
   }
 
   return (
-    <div style={{ display: 'flex', width: '100%', height: '100%' }}>
-      <aside className="sidebar">
-        <h1>
-          <Package size={24} />
-          PackWiz GUI
-        </h1>
+    <HelpContext.Provider value={helpContext}>
+      <div style={{ display: 'flex', width: '100%', height: '100%' }}>
+        <aside className="sidebar">
+          <h1>
+            <Package size={24} />
+            PackWiz GUI
+          </h1>
 
-        {/* Real buttons, so the sidebar works from the keyboard and with screen readers. */}
-        <nav aria-label="Main" style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-          {CONTENT_VIEWS.map(({ view: target, kind, label, Icon }) => (
+          {/* Real buttons, so the sidebar works from the keyboard and with screen readers. */}
+          <nav aria-label="Main" style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+            {CONTENT_VIEWS.map(({ view: target, kind, label, Icon }) => (
+              <button
+                key={target}
+                type="button"
+                className={`nav-item ${view === target ? 'active' : ''}`}
+                aria-current={view === target ? 'page' : undefined}
+                disabled={!projectPath}
+                onClick={() => setView(target)}
+              >
+                <Icon size={18} />
+                {label}
+                {packConfig && (
+                  <span className="nav-count">{mods.filter((m) => m.kind === kind).length}</span>
+                )}
+              </button>
+            ))}
+
             <button
-              key={target}
               type="button"
-              className={`nav-item ${view === target ? 'active' : ''}`}
-              aria-current={view === target ? 'page' : undefined}
-              disabled={!projectPath}
-              onClick={() => setView(target)}
+              className={`nav-item ${view === 'git' ? 'active' : ''}`}
+              aria-current={view === 'git' ? 'page' : undefined}
+              disabled={!packConfig}
+              onClick={() => setView('git')}
             >
-              <Icon size={18} />
-              {label}
-              {packConfig && (
-                <span className="nav-count">{mods.filter((m) => m.kind === kind).length}</span>
-              )}
+              <GitBranch size={18} />
+              GitHub &amp; Branches
             </button>
-          ))}
 
-          <button
-            type="button"
-            className={`nav-item ${view === 'git' ? 'active' : ''}`}
-            aria-current={view === 'git' ? 'page' : undefined}
-            disabled={!packConfig}
-            onClick={() => setView('git')}
-          >
-            <GitBranch size={18} />
-            GitHub &amp; Branches
-          </button>
+            <div style={{ flex: 1 }}></div>
 
-          <div style={{ flex: 1 }}></div>
+            <button
+              type="button"
+              className={`nav-item ${view === 'help' ? 'active' : ''}`}
+              aria-current={view === 'help' ? 'page' : undefined}
+              onClick={() => setView('help')}
+            >
+              <CircleHelp size={18} />
+              Help
+            </button>
 
-          <button
-            type="button"
-            className={`nav-item ${view === 'settings' ? 'active' : ''}`}
-            aria-current={view === 'settings' ? 'page' : undefined}
-            onClick={() => setView('settings')}
-          >
-            <SettingsIcon size={18} />
-            Settings
-          </button>
-        </nav>
+            <button
+              type="button"
+              className={`nav-item ${view === 'settings' ? 'active' : ''}`}
+              aria-current={view === 'settings' ? 'page' : undefined}
+              onClick={() => setView('settings')}
+            >
+              <SettingsIcon size={18} />
+              Settings
+            </button>
+          </nav>
 
-        {packConfig && (
-          <div style={{ marginTop: '1rem', padding: '0.5rem', opacity: 0.7, fontSize: '0.8rem' }}>
-            <div style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-              {packConfig.name}
+          {packConfig && (
+            <div style={{ marginTop: '1rem', padding: '0.5rem', opacity: 0.7, fontSize: '0.8rem' }}>
+              <div style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                {packConfig.name}
+              </div>
+              <div style={{ color: 'var(--accent)' }}>v{packConfig.version}</div>
             </div>
-            <div style={{ color: 'var(--accent)' }}>v{packConfig.version}</div>
-          </div>
-        )}
-      </aside>
+          )}
+        </aside>
 
-      {showClone && (
-        <CloneRepo
-          onClose={() => setShowClone(false)}
-          onCloned={(res) => {
-            setShowClone(false)
-            setView('mods')
-            reloadData()
-            setNotice(
-              res.hasPack
-                ? { tone: 'success', title: 'Repository cloned', detail: res.path }
-                : {
-                    tone: 'warning',
-                    title: 'Cloned, but this is not a packwiz pack yet',
-                    detail: `${res.path} has no pack.toml. You can initialise one below.`
-                  }
-            )
-          }}
-        />
-      )}
-
-      <main className="content">
-        {loading && (
-          <div style={{ position: 'absolute', top: '1.5rem', right: '1.5rem', zIndex: 10 }}>
-            <RefreshCw size={20} className="spin" />
-          </div>
+        {showClone && (
+          <CloneRepo
+            onClose={() => setShowClone(false)}
+            onCloned={(res) => {
+              setShowClone(false)
+              setView('mods')
+              reloadData()
+              setNotice(
+                res.hasPack
+                  ? { tone: 'success', title: 'Repository cloned', detail: res.path }
+                  : {
+                      tone: 'warning',
+                      title: 'Cloned, but this is not a packwiz pack yet',
+                      detail: `${res.path} has no pack.toml. You can initialise one below.`
+                    }
+              )
+            }}
+          />
         )}
-        {notice && (
-          <Banner tone={notice.tone} title={notice.title} onDismiss={() => setNotice(null)}>
-            {notice.detail}
-          </Banner>
-        )}
-        {/* One broken view must not blank the whole window. */}
-        <ErrorBoundary key={`${view}:${projectPath}`} title="This view could not be displayed">
-          {renderContent()}
-        </ErrorBoundary>
-      </main>
 
-      <style>{`
+        <main className="content">
+          {loading && (
+            <div style={{ position: 'absolute', top: '1.5rem', right: '1.5rem', zIndex: 10 }}>
+              <RefreshCw size={20} className="spin" />
+            </div>
+          )}
+          {notice && (
+            <Banner tone={notice.tone} title={notice.title} onDismiss={() => setNotice(null)}>
+              {notice.detail}
+            </Banner>
+          )}
+          {/* One broken view must not blank the whole window. */}
+          <ErrorBoundary key={`${view}:${projectPath}`} title="This view could not be displayed">
+            {renderContent()}
+          </ErrorBoundary>
+        </main>
+
+        <style>{`
         .spin { animation: spin 1s linear infinite; }
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
       `}</style>
-    </div>
+      </div>
+    </HelpContext.Provider>
   )
 }
 

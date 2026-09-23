@@ -28,6 +28,8 @@ import {
   curseforgeFolderFor
 } from '../shared/contentSources'
 import { isHttpsGithubRepoUrl } from '../shared/repo'
+import { packTomlUrl, defaultBranchOf } from '../shared/share'
+import { getUserAgent } from './userAgent'
 
 const PACKWIZ_BIN = process.platform === 'win32' ? 'packwiz.exe' : 'packwiz'
 
@@ -1052,6 +1054,120 @@ export function setupHandlers() {
     repo: await originRepo(),
     hasToken: hasToken()
   }))
+
+  /**
+   * Everything the share card needs: the GitHub repository, where the pack
+   * sits in it, which branches GitHub has, which one players should use, and
+   * whether there is work players would not get yet.
+   */
+  async function shareContext() {
+    if (!git) return { ok: false, reason: 'no-project' }
+    if (!(await git.checkIsRepo())) return { ok: false, reason: 'no-repo' }
+    const repo = await originRepo()
+    if (!repo) return { ok: false, reason: 'no-github' }
+
+    const [branches, prefix, remoteDefault, status] = await Promise.all([
+      gitOps.listBranches(git),
+      gitOps.repoPrefix(git),
+      gitOps.remoteDefaultBranch(git),
+      git.status()
+    ])
+    return {
+      ok: true,
+      owner: repo.owner,
+      repo: repo.repo,
+      prefix,
+      current: branches.current,
+      pushed: branches.remote,
+      defaultBranch: defaultBranchOf({
+        remoteDefault,
+        pushed: branches.remote,
+        current: branches.current
+      }),
+      uncommitted: status.files.length,
+      ahead: status.ahead || 0
+    }
+  }
+
+  ipcMain.handle('share-info', async () => {
+    try {
+      return await shareContext()
+    } catch (err) {
+      return { ok: false, reason: 'error', error: redact(err.message, loadToken()) }
+    }
+  })
+
+  const SHARE_CHECK_TIMEOUT = 10_000
+  const packSummary = (data) => ({
+    name: data?.name || null,
+    version: data?.version || null,
+    indexHash: data?.index?.hash || null
+  })
+
+  /**
+   * Fetch the pack's link the way packwiz-installer would, and compare what
+   * GitHub serves with the pack on disk. The URL is built here from the
+   * repository and a branch GitHub has - never taken from the renderer - so
+   * this can only ever fetch this pack's own pack.toml.
+   */
+  ipcMain.handle('share-check-link', async (event, branch) => {
+    let ctx
+    try {
+      ctx = await shareContext()
+    } catch (err) {
+      return { ok: false, reason: 'error', error: redact(err.message, loadToken()) }
+    }
+    if (!ctx.ok) return ctx
+    if (typeof branch !== 'string' || !ctx.pushed.includes(branch)) {
+      return { ok: true, result: 'not-pushed' }
+    }
+
+    const url = packTomlUrl({ owner: ctx.owner, repo: ctx.repo, branch, prefix: ctx.prefix })
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), SHARE_CHECK_TIMEOUT)
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': getUserAgent() },
+        signal: controller.signal
+      })
+      if (!res.ok) return { ok: true, result: 'unreachable', status: res.status, url }
+
+      let remote
+      try {
+        remote = packSummary(TOML.parse(await res.text()))
+      } catch {
+        return { ok: true, result: 'not-a-pack', url }
+      }
+
+      let local = null
+      try {
+        local = packSummary(
+          TOML.parse(fs.readFileSync(path.join(projectPath, 'pack.toml'), 'utf8'))
+        )
+      } catch {
+        /* compared only when it can be read */
+      }
+
+      // Only the checked-out branch matches the files on disk, so only it can
+      // be compared. pack.toml records the index's hash, which changes with
+      // every file in the pack; name and version cover pack.toml itself.
+      const isCurrentBranch = branch === ctx.current
+      const upToDate =
+        !!local &&
+        local.indexHash === remote.indexHash &&
+        local.version === remote.version &&
+        local.name === remote.name
+      return { ok: true, result: 'reachable', url, remote, isCurrentBranch, upToDate }
+    } catch (err) {
+      return {
+        ok: false,
+        reason: 'network',
+        error: err.name === 'AbortError' ? 'GitHub did not answer in time.' : err.message
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  })
 
   ipcMain.handle('github-create-pr', async (event, { from, into, title, body } = {}) => {
     if (!git) return { ok: false, error: 'No modpack folder is selected.' }

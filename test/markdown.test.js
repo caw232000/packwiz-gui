@@ -64,6 +64,52 @@ describe('renderMarkdown security', () => {
   })
 })
 
+describe('renderMarkdown Help options', () => {
+  it('turns help: links into buttons that navigate, when asked to', () => {
+    const seen = []
+    const out = renderMarkdown('See [Branches](help:branches) first.', {
+      onHelpLink: (id) => seen.push(id)
+    })
+    const [button] = collect(out, 'button')
+    expect(textOf(button)).toBe('Branches')
+    button.props.onClick()
+    expect(seen).toEqual(['branches'])
+  })
+
+  it('leaves help: links as plain text everywhere else, Modrinth bodies included', () => {
+    const out = renderMarkdown('See [Branches](help:branches) first.')
+    expect(collect(out, 'button')).toHaveLength(0)
+    expect(collect(out, 'a')).toHaveLength(0)
+    expect(textOf(out)).toContain('See Branches first.')
+  })
+
+  it('does not treat any other scheme as a help link', () => {
+    const out = renderMarkdown('[x](javascript:alert(1)) [y](help:../etc)', {
+      onHelpLink: () => {}
+    })
+    expect(collect(out, 'button')).toHaveLength(0)
+    expect(collect(out, 'a')).toHaveLength(0)
+  })
+
+  it('keeps text in angle brackets only for trusted content', () => {
+    const source = '```\njava -jar x.jar <your pack link>\n```'
+    expect(textOf(renderMarkdown(source, { trusted: true }))).toContain('<your pack link>')
+    expect(textOf(renderMarkdown(source))).not.toContain('<your pack link>')
+  })
+
+  it('still escapes trusted content rather than rendering it as HTML', () => {
+    const out = renderMarkdown('<img src=x onerror="alert(1)">', { trusted: true })
+    expect(collect(out, 'img')).toHaveLength(0)
+    expect(textOf(out)).toContain('<img')
+  })
+
+  it('renders code fences with the given component', () => {
+    const Fake = () => null
+    const [block] = collect(renderMarkdown('```\nhello\n```', { CodeBlock: Fake }), Fake)
+    expect(block.props.code).toBe('hello')
+  })
+})
+
 describe('renderMarkdown formatting', () => {
   it('renders headings and inline emphasis', () => {
     const out = renderMarkdown('# Title\n\nSome **bold** and *italic* and `code`.')

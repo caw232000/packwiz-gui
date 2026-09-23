@@ -111,6 +111,28 @@ export async function cloneRepo({ url, parentDir, branch, token }) {
   }
 }
 
+/**
+ * Where the open folder sits inside its repository: "" at the root, or a path
+ * such as "packs/mine/". A pack's GitHub link has to include it.
+ */
+export async function repoPrefix(git) {
+  return (await git.revparse(['--show-prefix'])).trim()
+}
+
+/**
+ * The repository's default branch as origin reported it, or null. git records
+ * it when a repository is cloned, but not when one is created locally and
+ * then pushed.
+ */
+export async function remoteDefaultBranch(git) {
+  try {
+    const ref = await git.raw(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])
+    return ref.trim().replace(/^origin\//, '') || null
+  } catch {
+    return null
+  }
+}
+
 /** Local branches, remote-only branches, and which one is checked out. */
 export async function listBranches(git) {
   const summary = await git.branch(['-a'])
