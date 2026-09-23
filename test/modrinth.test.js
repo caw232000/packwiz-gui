@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { search, versions, projects, requiredDependencies } from '../src/main/modrinth.js'
+import {
+  search,
+  versions,
+  projects,
+  project,
+  requiredDependencies,
+  loadersFor,
+  searchFacets
+} from '../src/main/modrinth.js'
 import { getUserAgent } from '../src/main/userAgent.js'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -166,6 +174,98 @@ describe('versions', () => {
     const params = new URL(calls[0].url).searchParams
     expect(JSON.parse(params.get('loaders'))).toEqual(['quilt', 'fabric'])
     expect(JSON.parse(params.get('game_versions'))).toEqual(['1.20.1'])
+  })
+})
+
+describe('content kinds', () => {
+  const loadersOf = (call) => JSON.parse(new URL(call.url).searchParams.get('loaders'))
+
+  it("follows the pack's mod loader for mods only", () => {
+    expect(loadersFor('mod', 'fabric')).toEqual(['fabric'])
+    expect(loadersFor('mod', 'quilt')).toEqual(['quilt', 'fabric'])
+    expect(loadersFor('mod', null)).toBeNull()
+    // Resource packs and shaders never match a mod loader: Modrinth returns
+    // no versions at all for Faithful when asked for "fabric".
+    expect(loadersFor('resourcepack', 'fabric')).toEqual(['minecraft', 'canvas', 'vanilla'])
+    expect(loadersFor('shaderpack', 'forge')).toEqual(['iris', 'optifine'])
+  })
+
+  it('searches the right project type with the right filters', () => {
+    const ctx = { mcVersion: '1.21.1', loader: 'fabric' }
+    expect(searchFacets('resourcepack', ctx)).toEqual([
+      ['project_type:resourcepack'],
+      ['versions:1.21.1']
+    ])
+    expect(searchFacets('shaderpack', ctx)).toEqual([
+      ['project_type:shader'],
+      ['versions:1.21.1'],
+      ['categories:iris', 'categories:optifine']
+    ])
+    expect(searchFacets('mod', ctx)).toEqual([
+      ['project_type:mod'],
+      ['versions:1.21.1'],
+      ['categories:fabric']
+    ])
+  })
+
+  it('passes the kind through search', async () => {
+    const calls = stubApi([[/^\/v2\/search$/, () => json(200, { total_hits: 0, hits: [] })]])
+    await search('faithful', { kind: 'resourcepack', mcVersion: '1.21.1', loader: 'fabric' })
+    expect(facetsOf(calls[0])[0]).toEqual(['project_type:resourcepack'])
+  })
+
+  it('asks for resource pack and shader versions by their own loaders', async () => {
+    const calls = stubApi([[/^\/v2\/project\/[^/]+\/version$/, () => json(200, [])]])
+    await versions('faithful-32x', { mcVersion: '1.21.1', loader: 'fabric', kind: 'resourcepack' })
+    await versions('complementary', { mcVersion: '1.21.1', loader: 'fabric', kind: 'shaderpack' })
+    expect(loadersOf(calls[0])).toEqual(['minecraft', 'canvas', 'vanilla'])
+    expect(loadersOf(calls[1])).toEqual(['iris', 'optifine'])
+  })
+
+  it("filters a shader's own versions by shader loader, and its dependencies as mods", async () => {
+    const calls = stubApi([
+      [
+        /^\/v2\/project\/([^/]+)\/version$/,
+        (m) =>
+          json(
+            200,
+            m[1] === 'S'
+              ? [{ id: 's1', version_number: '1', date_published: '2026-01-01T00:00:00Z' }]
+              : []
+          )
+      ],
+      [
+        /^\/v2\/version\/s1$/,
+        () => json(200, { dependencies: [{ project_id: 'M', dependency_type: 'required' }] })
+      ],
+      [/^\/v2\/projects$/, () => json(200, [{ id: 'M', slug: 'm', title: 'M' }])]
+    ])
+
+    const res = await requiredDependencies('S', null, {
+      mcVersion: '1.21.1',
+      loader: 'fabric',
+      kind: 'shaderpack'
+    })
+
+    expect(res.ok).toBe(true)
+    const versionCalls = calls.filter((c) => /\/version$/.test(new URL(c.url).pathname))
+    expect(loadersOf(versionCalls[0])).toEqual(['iris', 'optifine'])
+    expect(loadersOf(versionCalls[1])).toEqual(['fabric'])
+  })
+
+  it('links to the page for the project type', async () => {
+    const route = (type) => [
+      /^\/v2\/project\/[^/]+$/,
+      () => json(200, { id: 'x', slug: 'faithful-32x', project_type: type })
+    ]
+    stubApi([route('resourcepack')])
+    expect((await project('x')).data.links.page).toBe(
+      'https://modrinth.com/resourcepack/faithful-32x'
+    )
+    stubApi([route('shader')])
+    expect((await project('x')).data.links.page).toBe('https://modrinth.com/shader/faithful-32x')
+    stubApi([route('something-new')])
+    expect((await project('x')).data.links.page).toBe('https://modrinth.com/project/faithful-32x')
   })
 })
 

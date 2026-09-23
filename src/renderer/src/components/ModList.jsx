@@ -100,7 +100,11 @@ export default function ModList({ mods, onRefresh }) {
   const handleSaveFile = async (mod, settings) => {
     setSavingFile(true)
     setBanner(null)
-    const res = await window.api.packwizSetFileSettings({ slug: mod.slug, ...settings })
+    const res = await window.api.packwizSetFileSettings({
+      slug: mod.slug,
+      folder: mod.folder,
+      ...settings
+    })
     setSavingFile(false)
     setEditFile(null)
     if (res.success) onRefresh()
@@ -112,7 +116,7 @@ export default function ModList({ mods, onRefresh }) {
   const handleRefetch = async (mod) => {
     setBusyAction(mod.slug)
     setBanner(null)
-    const res = await window.api.packwizRefetchExternal(mod.slug)
+    const res = await window.api.packwizRefetchExternal(mod.slug, mod.folder)
     setBusyAction(null)
 
     if (!res.success) {

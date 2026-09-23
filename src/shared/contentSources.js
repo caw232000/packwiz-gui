@@ -40,6 +40,34 @@ export function isValidSlug(slug) {
   )
 }
 
+/**
+ * The kinds of content the app manages, and the folder packwiz keeps each in.
+ * Datapacks are left out: packwiz refuses them until pack.toml sets a
+ * datapack-folder option.
+ */
+export const CONTENT_KINDS = {
+  mod: 'mods',
+  resourcepack: 'resourcepacks',
+  shaderpack: 'shaderpacks'
+}
+
+export const isContentKind = (kind) =>
+  typeof kind === 'string' && Object.hasOwn(CONTENT_KINDS, kind)
+
+export const folderForKind = (kind) => (isContentKind(kind) ? CONTENT_KINDS[kind] : null)
+
+/**
+ * The folder a CurseForge link has to be added to when packwiz would pick the
+ * wrong one, or null when packwiz gets it right. packwiz's CurseForge folder
+ * map has no entry for shaders, so without this they land in the pack root,
+ * where neither this app nor Minecraft looks for them.
+ */
+export function curseforgeFolderFor(url) {
+  if (contentSourceOf(url) !== 'curseforge') return null
+  const [game, section] = new URL(url.trim()).pathname.split('/').filter(Boolean)
+  return game === 'minecraft' && section === 'shaders' ? CONTENT_KINDS.shaderpack : null
+}
+
 /** The longest description the app writes into a file's [option] table. */
 export const OPTION_DESCRIPTION_MAX = 500
 

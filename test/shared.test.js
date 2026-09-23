@@ -6,7 +6,10 @@ import {
   isValidSlug,
   externalFileUrl,
   isValidDisplayName,
-  metaNameFor
+  metaNameFor,
+  isContentKind,
+  folderForKind,
+  curseforgeFolderFor
 } from '../src/shared/contentSources.js'
 
 describe('repoNameFromUrl', () => {
@@ -120,6 +123,41 @@ describe('isValidSlug', () => {
   it('rejects anything that could be read as a flag or a path', () => {
     for (const slug of ['--all', '-y', '../pack', 'a b', 'a/b', '', null, 'x'.repeat(200)]) {
       expect(isValidSlug(slug), String(slug)).toBe(false)
+    }
+  })
+})
+
+describe('content kinds', () => {
+  it('maps each kind to the folder packwiz uses', () => {
+    expect(folderForKind('mod')).toBe('mods')
+    expect(folderForKind('resourcepack')).toBe('resourcepacks')
+    expect(folderForKind('shaderpack')).toBe('shaderpacks')
+  })
+
+  it('rejects anything else, including inherited names', () => {
+    for (const kind of ['datapack', 'toString', '__proto__', '', null, 42]) {
+      expect(isContentKind(kind), String(kind)).toBe(false)
+      expect(folderForKind(kind), String(kind)).toBeNull()
+    }
+  })
+})
+
+describe('curseforgeFolderFor', () => {
+  it('sends CurseForge shaders to shaderpacks, which packwiz does not', () => {
+    expect(
+      curseforgeFolderFor('https://www.curseforge.com/minecraft/shaders/complementary-reimagined')
+    ).toBe('shaderpacks')
+  })
+
+  it("leaves everything else to packwiz's own choice", () => {
+    for (const url of [
+      'https://www.curseforge.com/minecraft/mc-mods/jei',
+      'https://www.curseforge.com/minecraft/texture-packs/faithful-32x',
+      'https://modrinth.com/shader/complementary-reimagined',
+      'https://evil.example/minecraft/shaders/x',
+      'not a url'
+    ]) {
+      expect(curseforgeFolderFor(url), url).toBeNull()
     }
   })
 })

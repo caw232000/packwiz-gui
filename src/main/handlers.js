@@ -22,7 +22,10 @@ import {
   contentSourceOf,
   externalFileUrl,
   isValidDisplayName,
-  metaNameFor
+  metaNameFor,
+  isContentKind,
+  folderForKind,
+  curseforgeFolderFor
 } from '../shared/contentSources'
 import { isHttpsGithubRepoUrl } from '../shared/repo'
 
@@ -153,15 +156,17 @@ export function setupHandlers() {
 
   ipcMain.handle('pack-context', async () => packContext())
 
-  // Every .pw.toml basename currently in the pack, across all content folders.
-  function contentSlugs() {
+  // Every .pw.toml in the pack as a "folder/name" key, across all content
+  // folders. The folder is kept because a mod and a resource pack can share a
+  // name, and the kind of what was just added decides how it is treated.
+  function contentEntries() {
     const out = []
     for (const { folder } of CONTENT_FOLDERS) {
       try {
         const dir = path.join(projectPath, folder)
         if (!fs.existsSync(dir)) continue
         for (const f of fs.readdirSync(dir)) {
-          if (f.endsWith('.pw.toml')) out.push(f.replace(/\.pw\.toml$/, ''))
+          if (f.endsWith('.pw.toml')) out.push(`${folder}/${f.replace(/\.pw\.toml$/, '')}`)
         }
       } catch {
         /* skip unreadable folders */
@@ -170,46 +175,115 @@ export function setupHandlers() {
     return out
   }
 
-  // Required dependencies that are not already installed. Advisory only:
-  // packwiz does its own resolution at install time, so this exists to tell the
-  // user what is about to be pulled in rather than to drive the install.
-  ipcMain.handle('modrinth-dependencies', async (event, { projectId, versionId } = {}) => {
-    if (!projectId) return { ok: false, error: 'No project id supplied.' }
-    if (!projectPath) return { ok: false, error: 'No modpack folder is selected.' }
-    const { mcVersion, loader } = packContext()
+  const slugOfEntry = (entry) => entry.slice(entry.indexOf('/') + 1)
 
-    // Match installed mods by Modrinth project id so a dependency already in
-    // the pack under a different slug is not offered again.
-    const installedProjectIds = []
-    try {
-      const modsDir = path.join(projectPath, 'mods')
-      if (fs.existsSync(modsDir)) {
-        for (const file of fs.readdirSync(modsDir).filter((f) => f.endsWith('.pw.toml'))) {
+  // Every .pw.toml basename currently in the pack, across all content folders.
+  const contentSlugs = () => contentEntries().map(slugOfEntry)
+
+  const CLIENT_ONLY_FOLDERS = new Set(['resourcepacks', 'shaderpacks'])
+
+  /**
+   * Resource packs and shaders only ever run on clients, but Modrinth reports
+   * their environment as "unknown" and CurseForge reports none, so packwiz
+   * marks them "both" and servers download them for nothing. Newly added ones
+   * are switched to client; anything already marked client or server is left
+   * alone. If the index cannot be refreshed, the files are put back as packwiz
+   * wrote them, since the add itself has already succeeded.
+   */
+  async function defaultToClientSide(entries) {
+    const originals = new Map()
+    for (const entry of entries) {
+      const folder = entry.slice(0, entry.indexOf('/'))
+      if (!CLIENT_ONLY_FOLDERS.has(folder)) continue
+      const file = path.join(projectPath, folder, `${slugOfEntry(entry)}.pw.toml`)
+      try {
+        const text = fs.readFileSync(file, 'utf8')
+        const side = TOML.parse(text).side
+        if (side && side !== 'both') continue
+        fs.writeFileSync(file, setModSide(text, 'client'))
+        originals.set(file, text)
+      } catch {
+        /* a file that cannot be edited safely keeps the side packwiz gave it */
+      }
+    }
+    if (originals.size === 0) return
+
+    const res = await runPackwiz(['refresh'])
+    if (!res.success) {
+      for (const [file, text] of originals) {
+        try {
+          fs.writeFileSync(file, text)
+        } catch {
+          /* nothing more can be done; the next refresh will reconcile it */
+        }
+      }
+    }
+  }
+
+  /** Run a packwiz add, reporting the names it added and fixing up their side. */
+  async function addAndReport(args, opts) {
+    const before = new Set(contentEntries())
+    const res = await runPackwiz(args, opts)
+    const addedEntries = contentEntries().filter((entry) => !before.has(entry))
+    if (res.success) await defaultToClientSide(addedEntries)
+    return { ...res, added: addedEntries.map(slugOfEntry) }
+  }
+
+  /** Modrinth project ids already in the pack, from every content folder. */
+  function installedModrinthIds() {
+    const ids = []
+    for (const { folder } of CONTENT_FOLDERS) {
+      try {
+        const dir = path.join(projectPath, folder)
+        if (!fs.existsSync(dir)) continue
+        for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.pw.toml'))) {
           try {
-            const data = TOML.parse(fs.readFileSync(path.join(modsDir, file), 'utf8'))
+            const data = TOML.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
             const id = data.update?.modrinth?.['mod-id']
-            if (id) installedProjectIds.push(id)
+            if (id) ids.push(id)
           } catch {
             /* skip unparseable metadata */
           }
         }
+      } catch {
+        /* skip unreadable folders */
       }
-    } catch {
-      /* fall through with whatever was collected */
     }
+    return ids
+  }
 
+  const kindOrMod = (kind) => (isContentKind(kind) ? kind : 'mod')
+
+  // Required dependencies that are not already installed. Advisory only:
+  // packwiz does its own resolution at install time, so this exists to tell the
+  // user what is about to be pulled in rather than to drive the install.
+  ipcMain.handle('modrinth-dependencies', async (event, { projectId, versionId, kind } = {}) => {
+    if (!projectId) return { ok: false, error: 'No project id supplied.' }
+    if (!projectPath) return { ok: false, error: 'No modpack folder is selected.' }
+    const { mcVersion, loader } = packContext()
+
+    // Match installed content by Modrinth project id so a dependency already
+    // in the pack under a different slug is not offered again.
     return modrinth.requiredDependencies(projectId, versionId, {
       mcVersion,
       loader,
-      installedProjectIds
+      kind: kindOrMod(kind),
+      installedProjectIds: installedModrinthIds()
     })
   })
 
   // Modrinth search. CurseForge is not searchable without an API key, so it
   // stays URL-only and goes through packwiz-add-url.
-  ipcMain.handle('modrinth-search', async (event, { query, index, limit, offset } = {}) => {
+  ipcMain.handle('modrinth-search', async (event, { query, index, limit, offset, kind } = {}) => {
     const { mcVersion, loader } = packContext()
-    return modrinth.search(query, { mcVersion, loader, index, limit, offset })
+    return modrinth.search(query, {
+      kind: kindOrMod(kind),
+      mcVersion,
+      loader,
+      index,
+      limit,
+      offset
+    })
   })
 
   ipcMain.handle('modrinth-project', async (event, idOrSlug) => {
@@ -217,10 +291,10 @@ export function setupHandlers() {
     return modrinth.project(idOrSlug)
   })
 
-  ipcMain.handle('modrinth-versions', async (event, projectId) => {
+  ipcMain.handle('modrinth-versions', async (event, projectId, { kind } = {}) => {
     if (!projectId) return { ok: false, error: 'No project id supplied.' }
     const { mcVersion, loader } = packContext()
-    return modrinth.versions(projectId, { mcVersion, loader })
+    return modrinth.versions(projectId, { mcVersion, loader, kind: kindOrMod(kind) })
   })
 
   // Install a Modrinth project by id. Omitting the version id lets packwiz
@@ -231,12 +305,10 @@ export function setupHandlers() {
     const args = ['modrinth', 'add', '--project-id', String(projectId)]
     if (versionId) args.push('--version-id', String(versionId))
 
-    // packwiz installs required dependencies alongside the requested project.
-    // Diffing mods/ reports exactly what landed without parsing its output.
-    const before = new Set(contentSlugs())
-    const res = await runPackwiz(args)
-    const added = contentSlugs().filter((slug) => !before.has(slug))
-    return { ...res, added }
+    // packwiz installs required dependencies alongside the requested project,
+    // and files each in its own folder by project type. Diffing the content
+    // folders reports exactly what landed without parsing its output.
+    return addAndReport(args)
   })
 
   // Set Project Path
@@ -277,10 +349,10 @@ export function setupHandlers() {
       return { success: false, error: 'Only Modrinth and CurseForge links can be added.' }
     }
     // Same diff as packwiz-add-modrinth, so URL adds can report dependencies too.
-    const before = new Set(contentSlugs())
-    const res = await runPackwiz([source, 'add', url.trim()])
-    const added = contentSlugs().filter((slug) => !before.has(slug))
-    return { ...res, added }
+    const args = [source, 'add', url.trim()]
+    const folder = curseforgeFolderFor(url)
+    if (folder) args.push(`--meta-folder=${folder}`)
+    return addAndReport(args)
   })
 
   ipcMain.handle('packwiz-set-pinned', async (event, { slug, pinned } = {}) => {
@@ -288,25 +360,33 @@ export function setupHandlers() {
     return runPackwiz([pinned ? 'pin' : 'unpin', slug])
   })
 
-  /** The .pw.toml for a file name, in whichever content folder holds it. */
-  const modFilePath = (slug) =>
-    CONTENT_FOLDERS.map(({ folder }) => path.join(projectPath, folder, `${slug}.pw.toml`)).find(
-      (candidate) => fs.existsSync(candidate)
-    ) || null
+  /**
+   * The .pw.toml for a file name. Given a folder, only that folder is looked
+   * in: a mod and a resource pack can share a name, and the first match would
+   * then be the wrong file. Without one, the first content folder with it wins.
+   */
+  const modFilePath = (slug, folder) => {
+    const folders = CONTENT_FOLDERS.map((c) => c.folder).filter((f) => !folder || f === folder)
+    return (
+      folders
+        .map((f) => path.join(projectPath, f, `${slug}.pw.toml`))
+        .find((candidate) => fs.existsSync(candidate)) || null
+    )
+  }
 
   // packwiz has no command for the [option] table or for changing which side a
   // file installs on, so the file is edited here and packwiz refresh then
   // records its new hash in index.toml. Both are written in one pass, so a
   // dialog that changes them together costs a single refresh.
   ipcMain.handle('packwiz-set-file-settings', async (event, opts = {}) => {
-    const { slug, side, optional, default: enabledByDefault, description } = opts
+    const { slug, folder, side, optional, default: enabledByDefault, description } = opts
     if (!projectPath) return noProject()
     if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
     if (side !== undefined && !SIDES.includes(side)) {
       return { success: false, error: `"${side}" is not a side packwiz understands.` }
     }
 
-    const file = modFilePath(slug)
+    const file = modFilePath(slug, folder)
     if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
 
     let original
@@ -377,8 +457,8 @@ export function setupHandlers() {
   })
 
   /** Write a side packwiz did not set, then record the new hash in the index. */
-  async function applySide(slug, side) {
-    const file = modFilePath(slug)
+  async function applySide(slug, side, folder) {
+    const file = modFilePath(slug, folder)
     if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
     try {
       fs.writeFileSync(file, setModSide(fs.readFileSync(file, 'utf8'), side))
@@ -393,6 +473,9 @@ export function setupHandlers() {
   ipcMain.handle('packwiz-add-external', async (event, opts = {}) => {
     if (!projectPath) return noProject()
     const { name, url, side } = opts
+    // packwiz files every direct-URL add under mods/ unless told otherwise.
+    const kind = kindOrMod(opts.kind)
+    const folder = folderForKind(kind)
 
     const safeUrl = externalFileUrl(url)
     if (!safeUrl) {
@@ -416,14 +499,17 @@ export function setupHandlers() {
       return { success: false, error: `This pack already has a file called "${slug}.pw.toml".` }
     }
 
-    const res = await runPackwiz(['url', 'add', name.trim(), safeUrl, `--meta-name=${slug}`], {
-      timeout: TIMEOUT_EXTERNAL
-    })
+    const res = await runPackwiz(
+      ['url', 'add', name.trim(), safeUrl, `--meta-name=${slug}`, `--meta-folder=${folder}`],
+      { timeout: TIMEOUT_EXTERNAL }
+    )
     if (!res.success) return res
 
-    // packwiz writes side = "both" for these, so anything else is set after it.
-    if (SIDES.includes(side) && side !== 'both') {
-      const sided = await applySide(slug, side)
+    // packwiz writes side = "both" for these, so anything else is set after
+    // it. Resource packs and shaders are client-only unless told otherwise.
+    const wantedSide = SIDES.includes(side) ? side : kind === 'mod' ? 'both' : 'client'
+    if (wantedSide !== 'both') {
+      const sided = await applySide(slug, wantedSide, folder)
       if (!sided.success) return { ...sided, added: [slug] }
     }
     return { ...res, added: [slug], slug }
@@ -436,11 +522,11 @@ export function setupHandlers() {
    * them again is the only way. That writes a fresh metadata file, so the side
    * and the [option] table are restored afterwards.
    */
-  ipcMain.handle('packwiz-refetch-external', async (event, slug) => {
+  ipcMain.handle('packwiz-refetch-external', async (event, slug, folder) => {
     if (!projectPath) return noProject()
     if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
 
-    const file = modFilePath(slug)
+    const file = modFilePath(slug, folder)
     if (!file) return { success: false, error: `Could not find ${slug}.pw.toml in the pack.` }
 
     let data
@@ -469,9 +555,13 @@ export function setupHandlers() {
     const side = SIDES.includes(data.side) ? data.side : 'both'
     const option = readModOption(data)
 
-    const res = await runPackwiz(['url', 'add', name, safeUrl, `--meta-name=${slug}`], {
-      timeout: TIMEOUT_EXTERNAL
-    })
+    // Re-add into the folder the file is in now. packwiz would otherwise put it
+    // under mods/, leaving a resource pack or shader duplicated in two places.
+    const currentFolder = path.basename(path.dirname(file))
+    const res = await runPackwiz(
+      ['url', 'add', name, safeUrl, `--meta-name=${slug}`, `--meta-folder=${currentFolder}`],
+      { timeout: TIMEOUT_EXTERNAL }
+    )
     if (!res.success) return res
 
     try {
@@ -521,7 +611,7 @@ export function setupHandlers() {
     const { mcVersion, loader } = packContext()
     const candidates = []
 
-    for (const { folder } of CONTENT_FOLDERS) {
+    for (const { folder, kind } of CONTENT_FOLDERS) {
       const dir = path.join(projectPath, folder)
       if (!fs.existsSync(dir)) continue
       for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.pw.toml'))) {
@@ -531,6 +621,9 @@ export function setupHandlers() {
           if (!projectId || data.pin) continue
           candidates.push({
             slug: file.replace(/\.pw\.toml$/, ''),
+            // Resource packs and shaders are versioned against Minecraft or a
+            // shader loader, not the pack's mod loader.
+            kind,
             projectId,
             versionId: data.update.modrinth.version || null
           })
@@ -548,7 +641,7 @@ export function setupHandlers() {
       const batch = candidates.slice(i, i + CONCURRENCY)
       const settled = await Promise.all(
         batch.map(async (c) => {
-          const res = await modrinth.versions(c.projectId, { mcVersion, loader })
+          const res = await modrinth.versions(c.projectId, { mcVersion, loader, kind: c.kind })
           if (!res.ok || res.data.length === 0) return null
           const latest = res.data[0]
           return {

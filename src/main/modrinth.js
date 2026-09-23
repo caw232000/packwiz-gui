@@ -44,25 +44,56 @@ async function request(pathAndQuery) {
 }
 
 /**
- * Loader names as Modrinth categorises them. Quilt loads Fabric mods, so a
- * Quilt pack should see both; the other loaders are kept strict because their
+ * What Modrinth calls each kind of content the app manages.
+ */
+const MODRINTH_TYPES = {
+  mod: 'mod',
+  resourcepack: 'resourcepack',
+  shaderpack: 'shader'
+}
+
+/**
+ * Version "loaders" for content that does not follow the pack's mod loader.
+ * Modrinth tags resource packs with Minecraft itself and shaders with the
+ * shader loader they need, so filtering them by "fabric" matches nothing.
+ * These mirror packwiz's own folder rules: it files canvas and vanilla (core)
+ * shaders as resource packs, and iris and optifine shaders as shader packs.
+ */
+const FIXED_LOADERS = {
+  resourcepack: ['minecraft', 'canvas', 'vanilla'],
+  shaderpack: ['iris', 'optifine']
+}
+
+/**
+ * The version loaders to accept for a kind of content in a pack using
+ * `loader`, or null for no filter. Quilt loads Fabric mods, so a Quilt pack
+ * accepts both; the other mod loaders are kept strict because their
  * cross-compatibility is partial at best.
  */
-function loaderFacet(loader) {
+export function loadersFor(kind = 'mod', loader = null) {
+  if (FIXED_LOADERS[kind]) return FIXED_LOADERS[kind]
   if (!loader) return null
-  if (loader === 'quilt') return ['categories:quilt', 'categories:fabric']
-  return [`categories:${loader}`]
+  return loader === 'quilt' ? ['quilt', 'fabric'] : [loader]
+}
+
+/** Search facets for a kind of content. Outer entries are ANDed, inner ORed. */
+export function searchFacets(kind = 'mod', { mcVersion, loader } = {}) {
+  const facets = [[`project_type:${MODRINTH_TYPES[kind] || 'mod'}`]]
+  if (mcVersion) facets.push([`versions:${mcVersion}`])
+  // Resource packs carry no loader category worth filtering on. Shaders do,
+  // and only the ones packwiz files as shader packs belong in that folder.
+  if (kind !== 'resourcepack') {
+    const loaders = loadersFor(kind, loader)
+    if (loaders) facets.push(loaders.map((l) => `categories:${l}`))
+  }
+  return facets
 }
 
 export async function search(
   query,
-  { mcVersion, loader, limit = 20, offset = 0, index = 'relevance' } = {}
+  { kind = 'mod', mcVersion, loader, limit = 20, offset = 0, index = 'relevance' } = {}
 ) {
-  // Outer array entries are ANDed, inner entries are ORed.
-  const facets = [['project_type:mod']]
-  if (mcVersion) facets.push([`versions:${mcVersion}`])
-  const lf = loaderFacet(loader)
-  if (lf) facets.push(lf)
+  const facets = searchFacets(kind, { mcVersion, loader })
 
   const params = new URLSearchParams({
     query: query || '',
@@ -96,12 +127,11 @@ export async function search(
 }
 
 /** Versions of one project that match the pack, newest first. */
-export async function versions(projectId, { mcVersion, loader } = {}) {
+export async function versions(projectId, { mcVersion, loader, kind = 'mod' } = {}) {
   const params = new URLSearchParams()
   if (mcVersion) params.set('game_versions', JSON.stringify([mcVersion]))
-  if (loader) {
-    params.set('loaders', JSON.stringify(loader === 'quilt' ? ['quilt', 'fabric'] : [loader]))
-  }
+  const loaders = loadersFor(kind, loader)
+  if (loaders) params.set('loaders', JSON.stringify(loaders))
 
   const qs = params.toString()
   const res = await request(
@@ -169,9 +199,11 @@ async function resolveVersionObject(projectId, versionId, filter) {
 export async function requiredDependencies(
   projectId,
   versionId,
-  { mcVersion, loader, installedProjectIds = [], maxDepth = 3, maxResults = 25 } = {}
+  { mcVersion, loader, kind = 'mod', installedProjectIds = [], maxDepth = 3, maxResults = 25 } = {}
 ) {
-  const filter = { mcVersion, loader }
+  // The root is whatever kind is being added; anything it depends on is a mod.
+  const rootFilter = { mcVersion, loader, kind }
+  const filter = { mcVersion, loader, kind: 'mod' }
   const seen = new Set([projectId, ...installedProjectIds])
   const found = []
 
@@ -183,7 +215,11 @@ export async function requiredDependencies(
     for (const node of frontier) {
       if (found.length >= maxResults) break
 
-      const version = await resolveVersionObject(node.projectId, node.versionId, filter)
+      const version = await resolveVersionObject(
+        node.projectId,
+        node.versionId,
+        depth === 0 ? rootFilter : filter
+      )
       if (!version) {
         // Failing to read the ROOT project's version means we cannot say
         // anything about its dependencies. Reporting "none" there would be a
@@ -232,16 +268,22 @@ export async function requiredDependencies(
   }
 }
 
+// Modrinth's page path for each project type. Anything unknown goes through
+// /project/, which Modrinth redirects to the right place.
+const PAGE_PATHS = new Set(['mod', 'resourcepack', 'shader', 'datapack', 'modpack', 'plugin'])
+
 /** Everything the preview panel needs about a single project. */
 export async function project(idOrSlug) {
   const res = await request(`/project/${encodeURIComponent(idOrSlug)}`)
   if (!res.ok) return res
 
   const p = res.data
+  const pagePath = PAGE_PATHS.has(p.project_type) ? p.project_type : 'project'
   return {
     ok: true,
     data: {
       projectId: p.id,
+      projectType: p.project_type || null,
       slug: p.slug,
       title: p.title,
       description: p.description,
@@ -258,7 +300,7 @@ export async function project(idOrSlug) {
       published: p.published,
       license: p.license ? { id: p.license.id, name: p.license.name, url: p.license.url } : null,
       links: {
-        page: `https://modrinth.com/mod/${p.slug}`,
+        page: `https://modrinth.com/${pagePath}/${p.slug}`,
         source: p.source_url || null,
         issues: p.issues_url || null,
         wiki: p.wiki_url || null,
