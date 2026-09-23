@@ -3,6 +3,7 @@ import { SlidersHorizontal, RefreshCw } from 'lucide-react'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { OPTION_DESCRIPTION_MAX } from '../../../shared/contentSources'
 import { SIDE_CHOICES, isSide } from '../lib/sides'
+import InfoTip from './InfoTip'
 
 // One shape for every section: a title, an explanation, then the controls. The
 // sizes are defined once here so the sections cannot drift apart.
@@ -93,6 +94,7 @@ export default function ModFileDialog({ mod, busy = false, onSave, onCancel }) {
           <h3 id="mod-file-title" style={{ margin: 0 }}>
             {mod.name}
           </h3>
+          <InfoTip tip="file.settings" label="File settings" />
         </div>
 
         <div style={section}>

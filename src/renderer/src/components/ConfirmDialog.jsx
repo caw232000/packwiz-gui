@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 
@@ -21,7 +22,10 @@ export default function ConfirmDialog({
   useEscapeKey(onCancel, !busy)
   const dialogRef = useFocusTrap()
 
-  return (
+  // Drawn at the top of the page, so it covers the whole window wherever it is
+  // used: inside a .card, whose backdrop-filter makes it the frame for
+  // position: fixed, it would only cover that card.
+  return createPortal(
     <div
       style={{
         position: 'fixed',
@@ -101,6 +105,7 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

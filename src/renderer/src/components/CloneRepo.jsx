@@ -10,6 +10,7 @@ import {
   X
 } from 'lucide-react'
 import PasteButton from './PasteButton'
+import InfoTip from './InfoTip'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { repoNameFromUrl } from '../../../shared/repo'
 
@@ -206,7 +207,7 @@ export default function CloneRepo({ onCloned, onClose }) {
 
         <div style={{ marginBottom: '1.5rem' }}>
           <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Branch (optional)
+            Branch (optional) <InfoTip tip="setup.cloneBranch" label="Branch" />
           </label>
           <input
             placeholder="Leave blank for the default branch"

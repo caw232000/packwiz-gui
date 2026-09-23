@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Tag, RefreshCw } from 'lucide-react'
 import { bump } from '../lib/version'
+import InfoTip from './InfoTip'
 
 /**
  * Bump the pack version next to the push controls.
@@ -59,7 +60,9 @@ export default function VersionBump({ onChanged }) {
         }}
       >
         <Tag size={14} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
-        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Pack version</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+          Pack version <InfoTip tip="github.versionBump" label="Pack version" />
+        </span>
         <strong style={{ color: 'var(--accent)', fontSize: '0.9rem' }}>{version}</strong>
 
         <div style={{ flex: 1 }} />

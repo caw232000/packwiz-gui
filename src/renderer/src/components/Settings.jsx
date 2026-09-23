@@ -10,6 +10,7 @@ import {
   ExternalLink
 } from 'lucide-react'
 import Banner from './Banner'
+import InfoTip from './InfoTip'
 import { homepage, version } from '../../../../package.json'
 
 const LOADER_KEYS = ['fabric', 'forge', 'neoforge', 'quilt', 'liteloader']
@@ -151,7 +152,9 @@ export default function Settings({ config, projectPath, onRefresh, onSelectProje
       </div>
 
       <div className="card">
-        <h3>Modpack Configuration</h3>
+        <h3>
+          Modpack Configuration <InfoTip tip="settings.config" label="Modpack Configuration" />
+        </h3>
         {!config && (
           <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem', fontSize: '0.9rem' }}>
             No pack.toml is loaded, so there is nothing to edit yet.
@@ -250,7 +253,9 @@ export default function Settings({ config, projectPath, onRefresh, onSelectProje
       </div>
 
       <div className="card">
-        <h3>PackWiz Tool</h3>
+        <h3>
+          PackWiz Tool <InfoTip tip="settings.packwiz" label="PackWiz Tool" />
+        </h3>
         <div style={{ marginTop: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
             {checking ? (

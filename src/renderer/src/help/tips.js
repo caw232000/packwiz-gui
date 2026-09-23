@@ -1,7 +1,10 @@
 /**
  * The short answers behind the (i) buttons, and the Help article each one's
- * "Learn more" opens. Kept together so the wording reads consistently, and so
- * a test can check every article they point at exists.
+ * "Learn more" opens. Kept together so the wording reads consistently; tests
+ * check every tip is placed somewhere and points at an article that exists.
+ *
+ * Tips go on headings, labels and toolbars, never on something repeated on
+ * every row: a pack with 150 mods would otherwise show 150 identical buttons.
  */
 export const TIPS = {
   // Content tabs
@@ -13,39 +16,23 @@ export const TIPS = {
     article: 'updating',
     text: 'Where the file comes from. Modrinth files can be checked for updates, CurseForge files can be updated, and direct links are fetched again by hand.'
   },
-  'content.checkUpdates': {
+  'content.updates': {
     article: 'updating',
-    text: 'Asks Modrinth for newer versions of the files on this tab. CurseForge files and direct links are not checked.'
+    text: 'Check Updates asks Modrinth what is newer. Update All updates every file on this tab it can, CurseForge included; pinned files and direct links are left alone.'
   },
-  'content.updateAll': {
-    article: 'updating',
-    text: 'Updates every file on this tab that packwiz can update, including CurseForge. Pinned files and direct links are left alone.'
-  },
-  'content.pin': {
-    article: 'updating',
-    text: 'Holds this file at its current version. Updates skip it until you unpin it.'
-  },
-  'content.fetchAgain': {
-    article: 'direct-downloads',
-    text: 'Downloads the file from its link again, to pick up a new build. Its side and optional settings are kept.'
-  },
-  'content.optional': {
+  'content.actions': {
     article: 'file-settings',
-    text: 'Players can choose to leave this file out. “Off” means it starts switched off.'
+    text: 'Sliders: side and optional settings. Pin: hold at this version. Arrows: update, or fetch a direct link again. Bin: remove it.'
   },
-  'content.importList': {
-    article: 'adding-content',
-    text: 'Installs every Modrinth and CurseForge link in a block of text or a file, such as a Prism Launcher modlist.'
+  'file.settings': {
+    article: 'file-settings',
+    text: 'Side decides where this file installs; optional lets players leave it out. Both are saved in the file itself, and survive updates.'
   },
 
   // Add panel
   'add.filtered': {
     article: 'adding-content',
     text: 'Search only shows what fits your pack: its Minecraft version, and for mods its loader too.'
-  },
-  'add.directLink': {
-    article: 'direct-downloads',
-    text: 'For files not on Modrinth or CurseForge. The link must point at the file itself, and it will not update on its own.'
   },
   'add.latest': {
     article: 'adding-content',

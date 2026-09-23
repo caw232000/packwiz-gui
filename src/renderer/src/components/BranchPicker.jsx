@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { GitBranch, RefreshCw, Plus, Check, Cloud, AlertTriangle, X, Trash2 } from 'lucide-react'
 import { useEscapeKey, useOutsideClick, useFocusTrap } from '../lib/hooks'
 
@@ -381,7 +382,9 @@ function DeleteBranchDialog({ info, busy, onCancel, onConfirm }) {
   const dialogRef = useFocusTrap()
   useEscapeKey(onCancel, !busy)
 
-  return (
+  // Drawn at the top of the page: the branch picker sits inside a .card, whose
+  // backdrop-filter makes it the frame for position: fixed.
+  return createPortal(
     <div
       style={{
         position: 'fixed',
@@ -507,6 +510,7 @@ function DeleteBranchDialog({ info, busy, onCancel, onConfirm }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

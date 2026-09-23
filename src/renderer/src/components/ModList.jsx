@@ -3,6 +3,7 @@ import ModSearch from './ModSearch'
 import Banner from './Banner'
 import ConfirmDialog from './ConfirmDialog'
 import ModFileDialog from './ModFileDialog'
+import InfoTip from './InfoTip'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { hasShaderLoader, suggestedShaderLoader } from '../lib/shaderLoader'
 import { contentSourceOf } from '../../../shared/contentSources'
@@ -443,7 +444,8 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
             className="btn btn-secondary"
             onClick={handleCheckUpdates}
             disabled={checking || busyAction === 'update-all'}
-            title={`Checks ${copy.many} added from Modrinth. CurseForge and direct-URL files are not checked.`}
+            data-tip={`Checks ${copy.many} added from Modrinth. CurseForge and direct-URL files are not checked.`}
+            data-tip-pos="below"
           >
             <ArrowUpCircle size={16} className={checking ? 'spin' : ''} />
             Check Updates
@@ -452,11 +454,13 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
             className="btn btn-secondary"
             onClick={handleUpdateAll}
             disabled={busyAction === 'update-all'}
-            title={`Updates every ${copy.one} on this tab that packwiz can update, including CurseForge. Pinned files are left alone.`}
+            data-tip={`Updates every ${copy.one} on this tab that packwiz can update, including CurseForge. Pinned files are left alone.`}
+            data-tip-pos="below"
           >
             <RefreshCw size={16} className={busyAction === 'update-all' ? 'spin' : ''} />
             Update All
           </button>
+          <InfoTip tip="content.updates" label="Check Updates and Update All" align="right" />
           <button className="btn" onClick={() => setShowSearch((v) => !v)}>
             <Plus size={16} />
             {copy.add}
@@ -499,7 +503,8 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
             onClick={() => {
               cancelUpdate.current = true
             }}
-            title="Finish the file being updated now, then stop"
+            data-tip="Finish the file being updated now, then stop"
+            data-tip-pos="below"
           >
             <Square size={12} /> Stop
           </button>
@@ -570,9 +575,15 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
             <tr>
               <th>Name</th>
               <th>File</th>
-              <th>Source</th>
-              <th>Side</th>
-              <th style={{ width: '210px' }}>Actions</th>
+              <th>
+                Source <InfoTip tip="content.source" label="Source" />
+              </th>
+              <th>
+                Side <InfoTip tip="content.side" label="Side" />
+              </th>
+              <th style={{ width: '210px' }}>
+                Actions <InfoTip tip="content.actions" label="Actions" align="right" />
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -591,7 +602,7 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                     {mod.option && (
                       <span
                         className="status-badge"
-                        title={mod.option.description || undefined}
+                        data-tip={mod.option.description || undefined}
                         style={{
                           background: 'rgba(20, 184, 166, 0.12)',
                           color: '#14b8a6',
@@ -634,7 +645,7 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                     className={`status-badge side-${mod.side || 'both'} side-button`}
                     onClick={() => setEditFile(mod)}
                     disabled={busyAction === mod.slug || !!mod.error}
-                    title="Change which side this installs on"
+                    data-tip="Change which side this installs on"
                     aria-label={`Side: ${mod.side || 'both'}. Change settings for ${mod.name}`}
                   >
                     {mod.side || 'both'}
@@ -645,7 +656,8 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                     <button
                       onClick={() => handleUpdateOne(mod)}
                       disabled={busyAction === mod.slug}
-                      title={`Update to ${updates[mod.slug].latestVersion || 'the latest version'}`}
+                      data-tip={`Update to ${updates[mod.slug].latestVersion || 'the latest version'}`}
+                      aria-label={`Update ${mod.name}`}
                       style={{
                         background: 'transparent',
                         border: 'none',
@@ -665,7 +677,7 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                     <button
                       onClick={() => handleRefetch(mod)}
                       disabled={busyAction === mod.slug || !!mod.error}
-                      title={`Fetch this file again from ${hostOf(mod.downloadUrl) || 'its link'}, to pick up a new build`}
+                      data-tip={`Fetch this file again from ${hostOf(mod.downloadUrl) || 'its link'}, to pick up a new build`}
                       aria-label={`Fetch ${mod.name} again`}
                       style={{
                         background: 'transparent',
@@ -685,7 +697,7 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                   <button
                     onClick={() => setEditFile(mod)}
                     disabled={busyAction === mod.slug || !!mod.error}
-                    title="Settings: which side this installs on, and whether players can leave it out"
+                    data-tip="Settings: which side this installs on, and whether players can leave it out"
                     aria-label={`Settings for ${mod.name}`}
                     style={{
                       background: 'transparent',
@@ -700,7 +712,7 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                   <button
                     onClick={() => handleTogglePin(mod)}
                     disabled={busyAction === mod.slug}
-                    title={
+                    data-tip={
                       mod.pinned
                         ? 'Unpin: let updates change this file again'
                         : 'Pin: keep this exact version when updating'
@@ -719,6 +731,7 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                   <button
                     onClick={() => setConfirmRemove(mod)}
                     disabled={busyAction === mod.slug}
+                    data-tip="Remove from the pack"
                     aria-label={`Remove ${mod.name}`}
                     style={{
                       background: 'transparent',
@@ -1000,7 +1013,8 @@ export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh 
                       onClick={() => {
                         cancelImport.current = true
                       }}
-                      title="Finish the link being installed now, then stop"
+                      data-tip="Finish the link being installed now, then stop"
+                      data-tip-pos="below"
                     >
                       <Square size={14} /> Stop
                     </button>

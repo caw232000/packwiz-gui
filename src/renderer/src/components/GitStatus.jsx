@@ -17,6 +17,7 @@ import ChangedFiles from './ChangedFiles'
 import VersionBump from './VersionBump'
 import MergeBranch from './MergeBranch'
 import ShareCard from './ShareCard'
+import InfoTip from './InfoTip'
 import PasteButton from './PasteButton'
 import ConfirmDialog from './ConfirmDialog'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
@@ -489,8 +490,17 @@ export default function GitStatus({ onRefresh }) {
             }}
           >
             <div style={{ minWidth: 0 }}>
-              <h3 style={{ margin: 0 }}>Pending Changes</h3>
-              <div style={{ marginTop: '0.35rem' }}>
+              <h3 style={{ margin: 0 }}>
+                Pending Changes <InfoTip tip="github.pending" label="Pending Changes" />
+              </h3>
+              <div
+                style={{
+                  marginTop: '0.35rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.25rem'
+                }}
+              >
                 <BranchPicker
                   refreshKey={gitVersion}
                   onSwitched={() => {
@@ -498,6 +508,7 @@ export default function GitStatus({ onRefresh }) {
                     if (onRefresh) onRefresh()
                   }}
                 />
+                <InfoTip tip="github.branches" label="Branches" />
               </div>
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
@@ -513,6 +524,7 @@ export default function GitStatus({ onRefresh }) {
                 <Download size={14} />
                 Pull
               </button>
+              <InfoTip tip="github.pull" label="Pull" align="right" />
               <button
                 className="btn btn-secondary"
                 style={{ padding: '0.4rem 0.8rem' }}
@@ -543,7 +555,7 @@ export default function GitStatus({ onRefresh }) {
                 marginBottom: '0.5rem'
               }}
             >
-              Commit Summary
+              Commit Summary <InfoTip tip="github.commitSummary" label="Commit Summary" />
             </label>
             <textarea
               style={{
@@ -626,7 +638,7 @@ export default function GitStatus({ onRefresh }) {
               >
                 <Key size={14} style={{ color: 'var(--success)', flexShrink: 0 }} />
                 <span style={{ color: 'var(--text-secondary)', flex: 1 }}>
-                  Token saved (encrypted)
+                  Token saved (encrypted) <InfoTip tip="github.token" label="Token" />
                 </span>
                 <button
                   onClick={() => setConfirmForget(true)}

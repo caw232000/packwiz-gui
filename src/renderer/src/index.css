@@ -206,6 +206,66 @@ button.side-button:disabled {
   opacity: 0.6;
 }
 
+/* Hover labels drawn by the app. The browser's own title tooltips did not
+   appear in the app, and never appear on keyboard focus; these do both. Shown
+   above and growing leftwards, so they stay clear of the window's right edge;
+   data-tip-pos="below" suits toolbars at the top of the page. */
+[data-tip] {
+  position: relative;
+}
+
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  z-index: 10004;
+  width: max-content;
+  max-width: 240px;
+  padding: 0.35rem 0.55rem;
+  background: #1e293b;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.1s ease,
+    visibility 0s linear 0.1s;
+}
+
+[data-tip][data-tip-pos='below']::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+
+/* Lift the hovered element above its neighbours. Buttons fade slightly on
+   hover, which makes each its own layer, and the card below then painted over
+   a toolbar button's label. */
+[data-tip]:hover,
+[data-tip]:focus-visible {
+  z-index: 5;
+}
+
+/* A short delay, so sweeping the mouse across a row does not flash labels. */
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.1s ease 0.3s,
+    visibility 0s linear 0.3s;
+}
+
 /* A link inside text that opens a Help article, or an (i) answer's "Learn more". */
 button.help-link {
   background: none;
@@ -223,6 +283,8 @@ button.help-link {
   position: relative;
   display: inline-flex;
   vertical-align: middle;
+  /* Centred beside buttons in a toolbar row, rather than stretched. */
+  align-self: center;
 }
 
 .info-tip-button {

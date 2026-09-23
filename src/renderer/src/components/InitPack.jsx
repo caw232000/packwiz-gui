@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Package, RefreshCw, AlertTriangle, FolderOpen } from 'lucide-react'
+import InfoTip from './InfoTip'
 
 const LOADERS = [
   { value: 'fabric', label: 'Fabric' },
@@ -145,7 +146,7 @@ export default function InitPack({ projectPath, onSelectProject, onInitialized }
         </div>
         <div>
           <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Loader Version
+            Loader Version <InfoTip tip="setup.loaderVersion" label="Loader Version" />
           </label>
           <input
             placeholder="Leave blank for latest"

@@ -10,6 +10,7 @@ import {
   X
 } from 'lucide-react'
 import { safeExternalUrl } from '../../../shared/links'
+import InfoTip from './InfoTip'
 
 /**
  * Promote one branch into another: either merged locally and pushed, or opened
@@ -121,6 +122,7 @@ export default function MergeBranch({ onChanged, refreshKey = 0 }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
         <GitMerge size={18} style={{ color: 'var(--accent)' }} />
         <h3 style={{ margin: 0 }}>Promote a branch</h3>
+        <InfoTip tip="github.promote" label="Promote a branch" />
       </div>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
         Move a tested loadout into the branch everyone uses.

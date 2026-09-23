@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
 import {
   ARTICLES,
   HELP_GROUPS,
@@ -76,6 +79,26 @@ describe('help articles', () => {
 })
 
 describe('tips', () => {
+  // Every component's source, to see which tips are actually placed.
+  const componentsDir = fileURLToPath(new URL('../src/renderer/src/components/', import.meta.url))
+  const components = fs
+    .readdirSync(componentsDir)
+    .map((file) => fs.readFileSync(path.join(componentsDir, file), 'utf8'))
+    .join('\n')
+
+  it('places every tip somewhere in the app', () => {
+    for (const key of Object.keys(TIPS)) {
+      expect(components, key).toContain(`tip="${key}"`)
+    }
+  })
+
+  it('only places tips that exist', () => {
+    // The (i) prop only: data-tip="..." hover labels are plain text, not keys.
+    for (const [, key] of components.matchAll(/(?<![\w-])tip="([^"]+)"/g)) {
+      expect(TIPS[key], key).toBeDefined()
+    }
+  })
+
   it('points every tip at an article that exists', () => {
     for (const [key, tip] of Object.entries(TIPS)) {
       expect(ARTICLES[tip.article], key).toBeDefined()

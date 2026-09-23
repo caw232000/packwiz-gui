@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import ModPreview from './ModPreview'
 import ErrorBoundary from './ErrorBoundary'
+import InfoTip from './InfoTip'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { SIDE_CHOICES } from '../lib/sides'
 import {
@@ -330,7 +332,8 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
             <strong style={{ color: 'var(--accent)' }}>
               {context.mcVersion}
               {showLoader && context.loader ? ` · ${context.loader}` : ''}
-            </strong>
+            </strong>{' '}
+            <InfoTip tip="add.filtered" label="Search filters" align="right" />
           </span>
         )}
         <button
@@ -732,7 +735,8 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
                       {Array.isArray(rowVersions) && rowVersions.length > 0 && (
                         <div>
                           <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                            Version to install
+                            Version to install{' '}
+                            <InfoTip tip="add.latest" label="Version to install" />
                           </label>
                           <select
                             value={chosenVersion[hit.projectId] || ''}
@@ -783,223 +787,231 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
         </div>
       )}
 
-      {preview && (
-        <ErrorBoundary
-          fallback={({ error: renderError }) => (
-            <PreviewFailed error={renderError} onClose={() => setPreview(null)} />
-          )}
-        >
-          <ModPreview
-            kind={kind}
-            hit={preview}
-            installed={isInstalled(preview)}
-            onClose={() => setPreview(null)}
-            onAdd={(versionId) => {
-              const hit = preview
-              setPreview(null)
-              // Goes through the normal add path, so the dependency check still runs.
-              handleAdd(hit, versionId)
-            }}
-          />
-        </ErrorBoundary>
-      )}
+      {/* The preview and the dependency window are drawn at the top of the
+          page. This panel is a .card, whose backdrop-filter makes it the
+          frame for position: fixed, so drawn in here they only covered it. */}
+      {preview &&
+        createPortal(
+          <ErrorBoundary
+            fallback={({ error: renderError }) => (
+              <PreviewFailed error={renderError} onClose={() => setPreview(null)} />
+            )}
+          >
+            <ModPreview
+              kind={kind}
+              hit={preview}
+              installed={isInstalled(preview)}
+              onClose={() => setPreview(null)}
+              onAdd={(versionId) => {
+                const hit = preview
+                setPreview(null)
+                // Goes through the normal add path, so the dependency check still runs.
+                handleAdd(hit, versionId)
+              }}
+            />
+          </ErrorBoundary>,
+          document.body
+        )}
 
-      {pendingAdd && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(15, 23, 42, 0.85)',
-            backdropFilter: 'blur(6px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: '2rem'
-          }}
-        >
+      {pendingAdd &&
+        createPortal(
           <div
-            ref={gateRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dependency-gate-title"
-            className="card"
             style={{
-              maxWidth: '460px',
-              width: '100%',
-              border: '1px solid var(--accent)',
-              marginBottom: 0
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(15, 23, 42, 0.85)',
+              backdropFilter: 'blur(6px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 9999,
+              padding: '2rem'
             }}
           >
             <div
+              ref={gateRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="dependency-gate-title"
+              className="card"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                marginBottom: '1rem',
-                color: 'var(--accent)'
+                maxWidth: '460px',
+                width: '100%',
+                border: '1px solid var(--accent)',
+                marginBottom: 0
               }}
             >
-              <Package size={22} />
-              <h3 id="dependency-gate-title" style={{ margin: 0 }}>
-                {pendingAdd.warning
-                  ? 'Could not check dependencies'
-                  : `Additional ${dependencyNoun(gateDeps)} ${gateChoosable ? 'listed' : 'required'}`}
-              </h3>
-            </div>
-
-            {pendingAdd.warning ? (
-              <p
+              <div
                 style={{
-                  color: 'var(--text-secondary)',
-                  fontSize: '0.9rem',
-                  lineHeight: 1.5,
-                  marginBottom: '1.5rem'
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  marginBottom: '1rem',
+                  color: 'var(--accent)'
                 }}
               >
-                <strong style={{ color: 'var(--text-primary)' }}>{pendingAdd.hit.title}</strong> can
-                still be installed — packwiz resolves required dependencies itself — but this app
-                could not list them first: {pendingAdd.warning}
-              </p>
-            ) : (
-              <>
+                <Package size={22} />
+                <h3 id="dependency-gate-title" style={{ margin: 0 }}>
+                  {pendingAdd.warning
+                    ? 'Could not check dependencies'
+                    : `Additional ${dependencyNoun(gateDeps)} ${gateChoosable ? 'listed' : 'required'}`}
+                </h3>
+                <InfoTip tip="deps.title" label="Dependencies" />
+              </div>
+
+              {pendingAdd.warning ? (
                 <p
                   style={{
                     color: 'var(--text-secondary)',
                     fontSize: '0.9rem',
                     lineHeight: 1.5,
-                    marginBottom: '1rem'
+                    marginBottom: '1.5rem'
                   }}
                 >
                   <strong style={{ color: 'var(--text-primary)' }}>{pendingAdd.hit.title}</strong>{' '}
-                  depends on {gateDeps.length === 1 ? 'this' : `these ${gateDeps.length}`}, which
-                  your pack does not have yet.{' '}
-                  {gateChoosable
-                    ? `Resource packs are often optional extras, so untick any you don't want${
-                        gateDeps.some((d) => !isOptionalDependency(d))
-                          ? '; anything else it needs is always installed'
-                          : ''
-                      }.`
-                    : `packwiz will install ${gateDeps.length === 1 ? 'it' : 'them'} too.`}
+                  can still be installed — packwiz resolves required dependencies itself — but this
+                  app could not list them first: {pendingAdd.warning}
                 </p>
+              ) : (
+                <>
+                  <p
+                    style={{
+                      color: 'var(--text-secondary)',
+                      fontSize: '0.9rem',
+                      lineHeight: 1.5,
+                      marginBottom: '1rem'
+                    }}
+                  >
+                    <strong style={{ color: 'var(--text-primary)' }}>{pendingAdd.hit.title}</strong>{' '}
+                    depends on {gateDeps.length === 1 ? 'this' : `these ${gateDeps.length}`}, which
+                    your pack does not have yet.{' '}
+                    {gateChoosable
+                      ? `Resource packs are often optional extras, so untick any you don't want${
+                          gateDeps.some((d) => !isOptionalDependency(d))
+                            ? '; anything else it needs is always installed'
+                            : ''
+                        }.`
+                      : `packwiz will install ${gateDeps.length === 1 ? 'it' : 'them'} too.`}
+                  </p>
 
-                <div
-                  style={{
-                    background: 'rgba(0,0,0,0.25)',
-                    borderRadius: '0.5rem',
-                    padding: '0.5rem',
-                    marginBottom: '1.5rem',
-                    maxHeight: '220px',
-                    overflowY: 'auto'
-                  }}
-                >
-                  {gateDeps.map((d) => {
-                    const on = gateIncluded.get(d.projectId)
-                    // Undefined when the root pulled it in directly.
-                    const parentTitle = gateTitles.get(d.requiredBy)
-                    const parentOn = parentTitle === undefined || gateIncluded.get(d.requiredBy)
-                    const canToggle = isOptionalDependency(d) && parentOn
-                    return (
-                      <label
-                        key={d.projectId}
-                        title={
-                          !gateChoosable
-                            ? undefined
-                            : !isOptionalDependency(d)
-                              ? 'Needed for it to work, so always installed'
-                              : !parentOn
-                                ? `Only needed by ${parentTitle}, which is left out`
-                                : undefined
-                        }
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.7rem',
-                          padding: '0.5rem',
-                          opacity: on ? 1 : 0.5,
-                          cursor: canToggle ? 'pointer' : 'default'
-                        }}
-                      >
-                        {gateChoosable && (
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            disabled={!canToggle}
-                            onChange={() => toggleDependency(d.projectId)}
-                            style={{ width: 'auto', margin: 0, flexShrink: 0 }}
-                          />
-                        )}
-                        {d.iconUrl ? (
-                          <img
-                            src={d.iconUrl}
-                            alt=""
-                            width={28}
-                            height={28}
-                            style={{ borderRadius: '0.3rem', flexShrink: 0, objectFit: 'cover' }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              width: 28,
-                              height: 28,
-                              borderRadius: '0.3rem',
-                              background: 'rgba(255,255,255,0.06)',
-                              flexShrink: 0
-                            }}
-                          />
-                        )}
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{d.title}</div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                            {TYPE_LABELS[d.projectType] || 'Project'} ·{' '}
-                            {parentTitle ? `needed by ${parentTitle}` : d.slug}
+                  <div
+                    style={{
+                      background: 'rgba(0,0,0,0.25)',
+                      borderRadius: '0.5rem',
+                      padding: '0.5rem',
+                      marginBottom: '1.5rem',
+                      maxHeight: '220px',
+                      overflowY: 'auto'
+                    }}
+                  >
+                    {gateDeps.map((d) => {
+                      const on = gateIncluded.get(d.projectId)
+                      // Undefined when the root pulled it in directly.
+                      const parentTitle = gateTitles.get(d.requiredBy)
+                      const parentOn = parentTitle === undefined || gateIncluded.get(d.requiredBy)
+                      const canToggle = isOptionalDependency(d) && parentOn
+                      return (
+                        <label
+                          key={d.projectId}
+                          title={
+                            !gateChoosable
+                              ? undefined
+                              : !isOptionalDependency(d)
+                                ? 'Needed for it to work, so always installed'
+                                : !parentOn
+                                  ? `Only needed by ${parentTitle}, which is left out`
+                                  : undefined
+                          }
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.7rem',
+                            padding: '0.5rem',
+                            opacity: on ? 1 : 0.5,
+                            cursor: canToggle ? 'pointer' : 'default'
+                          }}
+                        >
+                          {gateChoosable && (
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              disabled={!canToggle}
+                              onChange={() => toggleDependency(d.projectId)}
+                              style={{ width: 'auto', margin: 0, flexShrink: 0 }}
+                            />
+                          )}
+                          {d.iconUrl ? (
+                            <img
+                              src={d.iconUrl}
+                              alt=""
+                              width={28}
+                              height={28}
+                              style={{ borderRadius: '0.3rem', flexShrink: 0, objectFit: 'cover' }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: '0.3rem',
+                                background: 'rgba(255,255,255,0.06)',
+                                flexShrink: 0
+                              }}
+                            />
+                          )}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{d.title}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                              {TYPE_LABELS[d.projectType] || 'Project'} ·{' '}
+                              {parentTitle ? `needed by ${parentTitle}` : d.slug}
+                            </div>
                           </div>
-                        </div>
-                      </label>
-                    )
-                  })}
-                </div>
-              </>
-            )}
+                        </label>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
 
-            <div style={{ display: 'flex', gap: '1rem' }}>
-              <button
-                className="btn btn-secondary"
-                data-autofocus
-                style={{ flex: 1, justifyContent: 'center' }}
-                onClick={() => setPendingAdd(null)}
-              >
-                Cancel
-              </button>
-              <button
-                className="btn"
-                style={{ flex: 1, justifyContent: 'center' }}
-                onClick={() =>
-                  performAdd(
-                    pendingAdd.hit,
-                    pendingAdd.versionId,
-                    pendingAdd.warning
-                      ? null
-                      : installPlan(gateDeps, pendingAdd.hit.projectId, gateUnticked)
-                  )
-                }
-              >
-                <Download size={16} />
-                {pendingAdd.warning
-                  ? 'Install anyway'
-                  : gateCount === gateDeps.length
-                    ? `Install all ${gateCount + 1}`
-                    : gateCount === 0
-                      ? 'Install without them'
-                      : `Install ${gateCount + 1}`}
-              </button>
+              <div style={{ display: 'flex', gap: '1rem' }}>
+                <button
+                  className="btn btn-secondary"
+                  data-autofocus
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  onClick={() => setPendingAdd(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="btn"
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  onClick={() =>
+                    performAdd(
+                      pendingAdd.hit,
+                      pendingAdd.versionId,
+                      pendingAdd.warning
+                        ? null
+                        : installPlan(gateDeps, pendingAdd.hit.projectId, gateUnticked)
+                    )
+                  }
+                >
+                  <Download size={16} />
+                  {pendingAdd.warning
+                    ? 'Install anyway'
+                    : gateCount === gateDeps.length
+                      ? `Install all ${gateCount + 1}`
+                      : gateCount === 0
+                        ? 'Install without them'
+                        : `Install ${gateCount + 1}`}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }
