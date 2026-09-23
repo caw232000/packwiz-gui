@@ -222,7 +222,7 @@ describe('content kinds', () => {
     expect(loadersOf(calls[1])).toEqual(['iris', 'optifine'])
   })
 
-  it("filters a shader's own versions by shader loader, and its dependencies as mods", async () => {
+  it("filters a shader's own versions by shader loader, and its dependencies by any loader", async () => {
     const calls = stubApi([
       [
         /^\/v2\/project\/([^/]+)\/version$/,
@@ -250,7 +250,16 @@ describe('content kinds', () => {
     expect(res.ok).toBe(true)
     const versionCalls = calls.filter((c) => /\/version$/.test(new URL(c.url).pathname))
     expect(loadersOf(versionCalls[0])).toEqual(['iris', 'optifine'])
-    expect(loadersOf(versionCalls[1])).toEqual(['fabric'])
+    // A dependency could be a mod or another resource pack, so it is looked up
+    // the way packwiz does: the pack's loader plus every non-mod loader.
+    expect(loadersOf(versionCalls[1])).toEqual([
+      'fabric',
+      'canvas',
+      'iris',
+      'optifine',
+      'vanilla',
+      'minecraft'
+    ])
   })
 
   it('links to the page for the project type', async () => {
@@ -343,6 +352,13 @@ describe('requiredDependencies', () => {
     const res = await requiredDependencies('A', null, {})
     expect(res.ok).toBe(true)
     expect(res.data.map((d) => d.projectId)).toEqual(['B', 'D', 'E'])
+  })
+
+  it('records what pulled each dependency in', async () => {
+    stubGraph()
+    const res = await requiredDependencies('A', null, {})
+    const by = Object.fromEntries(res.data.map((d) => [d.projectId, d.requiredBy]))
+    expect(by).toEqual({ B: 'A', D: 'A', E: 'B' })
   })
 
   it('skips optional dependencies and never lists the root', async () => {

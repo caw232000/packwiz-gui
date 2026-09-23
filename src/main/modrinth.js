@@ -64,6 +64,9 @@ const FIXED_LOADERS = {
   shaderpack: ['iris', 'optifine']
 }
 
+// Every loader that is not a mod loader, in packwiz's own order.
+const NON_MOD_LOADERS = ['canvas', 'iris', 'optifine', 'vanilla', 'minecraft']
+
 /**
  * The version loaders to accept for a kind of content in a pack using
  * `loader`, or null for no filter. Quilt loads Fabric mods, so a Quilt pack
@@ -72,6 +75,9 @@ const FIXED_LOADERS = {
  */
 export function loadersFor(kind = 'mod', loader = null) {
   if (FIXED_LOADERS[kind]) return FIXED_LOADERS[kind]
+  // A dependency can be any kind of project, so it is looked up the way
+  // packwiz looks everything up: the pack's own loaders plus every non-mod one.
+  if (kind === 'any') return [...(loadersFor('mod', loader) || []), ...NON_MOD_LOADERS]
   if (!loader) return null
   return loader === 'quilt' ? ['quilt', 'fabric'] : [loader]
 }
@@ -166,7 +172,8 @@ export async function projects(ids) {
       slug: p.slug,
       title: p.title,
       description: p.description,
-      iconUrl: p.icon_url || null
+      iconUrl: p.icon_url || null,
+      projectType: p.project_type || null
     }))
   }
 }
@@ -201,9 +208,11 @@ export async function requiredDependencies(
   versionId,
   { mcVersion, loader, kind = 'mod', installedProjectIds = [], maxDepth = 3, maxResults = 25 } = {}
 ) {
-  // The root is whatever kind is being added; anything it depends on is a mod.
+  // The root is whatever kind is being added. What it depends on can be any
+  // kind - a resource pack can need another resource pack, or a mod - so those
+  // are looked up across every loader, as packwiz does.
   const rootFilter = { mcVersion, loader, kind }
-  const filter = { mcVersion, loader, kind: 'mod' }
+  const filter = { mcVersion, loader, kind: 'any' }
   const seen = new Set([projectId, ...installedProjectIds])
   const found = []
 
@@ -245,7 +254,13 @@ export async function requiredDependencies(
         if (!depProjectId || seen.has(depProjectId)) continue
 
         seen.add(depProjectId)
-        found.push({ projectId: depProjectId, versionId: dep.version_id || null })
+        // requiredBy is what pulled it in, so the UI can show which
+        // dependencies come along with which.
+        found.push({
+          projectId: depProjectId,
+          versionId: dep.version_id || null,
+          requiredBy: node.projectId
+        })
         next.push({ projectId: depProjectId, versionId: dep.version_id || null })
       }
     }
@@ -263,7 +278,12 @@ export async function requiredDependencies(
     ok: true,
     data: found.map((f) => ({
       ...f,
-      ...(byId.get(f.projectId) || { slug: f.projectId, title: f.projectId, iconUrl: null })
+      ...(byId.get(f.projectId) || {
+        slug: f.projectId,
+        title: f.projectId,
+        iconUrl: null,
+        projectType: null
+      })
     }))
   }
 }

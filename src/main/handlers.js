@@ -85,12 +85,14 @@ export function setupHandlers() {
 
   // Args are passed as an array and spawned without a shell. Building a shell
   // string here meant any & | ^ > in a mod URL or filename split the command.
-  function runPackwiz(args, { timeout = TIMEOUT_DEFAULT, input = '' } = {}) {
+  function runPackwiz(args, { timeout = TIMEOUT_DEFAULT, input = '', assumeYes = true } = {}) {
     if (!projectPath) return Promise.resolve({ ...noProject(), stdout: '', stderr: '' })
 
     const exe = resolvePackwiz()
     // -y answers prompts with their default instead of blocking on stdin.
-    const fullArgs = [...args, '-y']
+    // Without it the caller supplies the answers as input; stdin is closed
+    // after that, so a prompt it did not expect fails instead of hanging.
+    const fullArgs = assumeYes ? [...args, '-y'] : args
 
     return new Promise((resolve) => {
       const child = execFile(
@@ -220,10 +222,14 @@ export function setupHandlers() {
     }
   }
 
-  /** Run a packwiz add, reporting the names it added and fixing up their side. */
-  async function addAndReport(args, opts) {
+  /**
+   * Run a packwiz add - or several, passed as a function - reporting the names
+   * that were added and fixing up their side.
+   */
+  async function addAndReport(argsOrRun, opts) {
     const before = new Set(contentEntries())
-    const res = await runPackwiz(args, opts)
+    const res =
+      typeof argsOrRun === 'function' ? await argsOrRun() : await runPackwiz(argsOrRun, opts)
     const addedEntries = contentEntries().filter((entry) => !before.has(entry))
     if (res.success) await defaultToClientSide(addedEntries)
     return {
@@ -308,17 +314,49 @@ export function setupHandlers() {
 
   // Install a Modrinth project by id. Omitting the version id lets packwiz
   // resolve the latest version compatible with the pack.
-  ipcMain.handle('packwiz-add-modrinth', async (event, { projectId, versionId } = {}) => {
-    if (!projectPath) return noProject()
-    if (!projectId) return { success: false, error: 'No project id supplied.' }
-    const args = ['modrinth', 'add', '--project-id', String(projectId)]
-    if (versionId) args.push('--version-id', String(versionId))
+  // Modrinth project ids are base62, so a valid one can never be read as a flag.
+  const isModrinthId = (id) => typeof id === 'string' && /^[A-Za-z0-9]{1,64}$/.test(id)
 
-    // packwiz installs required dependencies alongside the requested project,
-    // and files each in its own folder by project type. Diffing the content
-    // folders reports exactly what landed without parsing its output.
-    return addAndReport(args)
-  })
+  ipcMain.handle(
+    'packwiz-add-modrinth',
+    async (event, { projectId, versionId, dependencies } = {}) => {
+      if (!projectPath) return noProject()
+      if (!projectId) return { success: false, error: 'No project id supplied.' }
+      const args = ['modrinth', 'add', '--project-id', String(projectId)]
+      if (versionId) args.push('--version-id', String(versionId))
+
+      // packwiz installs required dependencies alongside the requested project,
+      // and files each in its own folder by project type. Diffing the content
+      // folders reports exactly what landed without parsing its output.
+      if (dependencies === undefined) return addAndReport(args)
+
+      // A plan means some dependencies were left out. packwiz only asks "add
+      // them all?", so it is told no, and each chosen dependency is added after
+      // it: with its own dependencies where nothing below it was left out, and
+      // without where something was (the plan then lists those itself).
+      if (
+        !Array.isArray(dependencies) ||
+        !dependencies.every((step) => isModrinthId(step?.projectId))
+      ) {
+        return { success: false, error: 'That list of dependencies is not valid.' }
+      }
+
+      return addAndReport(async () => {
+        const res = await runPackwiz(args, { assumeYes: false, input: 'n\n' })
+        if (!res.success) return res
+
+        const dependencyErrors = []
+        for (const step of dependencies) {
+          const depArgs = ['modrinth', 'add', `--project-id=${step.projectId}`]
+          const dep = step.withDependencies
+            ? await runPackwiz(depArgs)
+            : await runPackwiz(depArgs, { assumeYes: false, input: 'n\n' })
+          if (!dep.success) dependencyErrors.push({ projectId: step.projectId, error: dep.error })
+        }
+        return { ...res, dependencyErrors }
+      })
+    }
+  )
 
   // Set Project Path
   ipcMain.handle('set-project-path', async (event, newPath) => {

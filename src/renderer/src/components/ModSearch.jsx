@@ -4,6 +4,13 @@ import ErrorBoundary from './ErrorBoundary'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { SIDE_CHOICES } from '../lib/sides'
 import {
+  TYPE_LABELS,
+  dependencyNoun,
+  dependencySelection,
+  installPlan,
+  isOptionalDependency
+} from '../lib/dependencies'
+import {
   contentSourceOf,
   externalFileUrl,
   folderForKind,
@@ -174,12 +181,18 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
     }))
   }
 
-  const performAdd = async (hit, versionId) => {
+  // `plan` is set only when some dependencies were left out; without one,
+  // packwiz installs every required dependency itself.
+  const performAdd = async (hit, versionId, plan) => {
     setPendingAdd(null)
     setAdding(hit.projectId)
     setError(null)
 
-    const res = await window.api.packwizAddModrinth({ projectId: hit.projectId, versionId })
+    const res = await window.api.packwizAddModrinth({
+      projectId: hit.projectId,
+      versionId,
+      ...(plan ? { dependencies: plan } : {})
+    })
 
     setAdding(null)
     if (res.success) {
@@ -188,6 +201,13 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
       const added = res.added?.length ? res.added : [hit.slug]
       setJustAdded((prev) => [...prev, hit.slug, ...added])
       setLastAdded({ title: hit.title, added, elsewhere: elsewhereOf(res.addedIn) })
+      if (res.dependencyErrors?.length) {
+        const titleOf = (id) => plan?.find((s) => s.projectId === id)?.title || id
+        setError(
+          `${hit.title} was added, but ${res.dependencyErrors.length === 1 ? 'a dependency' : 'some dependencies'} could not be:\n` +
+            res.dependencyErrors.map((e) => `${titleOf(e.projectId)}: ${e.error}`).join('\n')
+        )
+      }
       onAdded()
     } else {
       setError(`Could not add "${hit.title}": ${res.error}`)
@@ -217,7 +237,7 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
       await performAdd(hit, versionId)
       return
     }
-    setPendingAdd({ hit, versionId, deps: res.data })
+    setPendingAdd({ hit, versionId, deps: res.data, unticked: [] })
   }
 
   const handleAddUrl = async () => {
@@ -283,6 +303,22 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
   // Anything else that is a plain web link can still be added as a direct
   // download, with a name and side supplied here.
   const externalUrl = urlMode && !urlSource ? externalFileUrl(query) : null
+
+  // The dependency gate: which listed dependencies would be installed, and
+  // whether any of them can be left out at all.
+  const gateDeps = pendingAdd?.deps || []
+  const gateUnticked = new Set(pendingAdd?.unticked || [])
+  const gateIncluded = dependencySelection(gateDeps, pendingAdd?.hit.projectId, gateUnticked)
+  const gateCount = [...gateIncluded.values()].filter(Boolean).length
+  const gateChoosable = gateDeps.some(isOptionalDependency)
+  const gateTitles = new Map(gateDeps.map((d) => [d.projectId, d.title]))
+  const toggleDependency = (id) =>
+    setPendingAdd((prev) => ({
+      ...prev,
+      unticked: prev.unticked.includes(id)
+        ? prev.unticked.filter((x) => x !== id)
+        : [...prev.unticked, id]
+    }))
 
   return (
     <div className="card" style={{ marginBottom: '2rem', border: '1px solid var(--accent)' }}>
@@ -789,7 +825,7 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
             ref={gateRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Additional mods required"
+            aria-labelledby="dependency-gate-title"
             className="card"
             style={{
               maxWidth: '460px',
@@ -808,8 +844,10 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
               }}
             >
               <Package size={22} />
-              <h3 style={{ margin: 0 }}>
-                {pendingAdd.warning ? 'Could not check dependencies' : 'Additional mods required'}
+              <h3 id="dependency-gate-title" style={{ margin: 0 }}>
+                {pendingAdd.warning
+                  ? 'Could not check dependencies'
+                  : `Additional ${dependencyNoun(gateDeps)} ${gateChoosable ? 'listed' : 'required'}`}
               </h3>
             </div>
 
@@ -837,9 +875,15 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
                   }}
                 >
                   <strong style={{ color: 'var(--text-primary)' }}>{pendingAdd.hit.title}</strong>{' '}
-                  requires {pendingAdd.deps.length === 1 ? 'another mod' : 'other mods'} that your
-                  pack does not have yet. packwiz will install{' '}
-                  {pendingAdd.deps.length === 1 ? 'it' : 'them'} too:
+                  depends on {gateDeps.length === 1 ? 'this' : `these ${gateDeps.length}`}, which
+                  your pack does not have yet.{' '}
+                  {gateChoosable
+                    ? `Resource packs are often optional extras, so untick any you don't want${
+                        gateDeps.some((d) => !isOptionalDependency(d))
+                          ? '; anything else it needs is always installed'
+                          : ''
+                      }.`
+                    : `packwiz will install ${gateDeps.length === 1 ? 'it' : 'them'} too.`}
                 </p>
 
                 <div
@@ -852,43 +896,71 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
                     overflowY: 'auto'
                   }}
                 >
-                  {pendingAdd.deps.map((d) => (
-                    <div
-                      key={d.projectId}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.7rem',
-                        padding: '0.5rem'
-                      }}
-                    >
-                      {d.iconUrl ? (
-                        <img
-                          src={d.iconUrl}
-                          alt=""
-                          width={28}
-                          height={28}
-                          style={{ borderRadius: '0.3rem', flexShrink: 0, objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <div
-                          style={{
-                            width: 28,
-                            height: 28,
-                            borderRadius: '0.3rem',
-                            background: 'rgba(255,255,255,0.06)',
-                            flexShrink: 0
-                          }}
-                        />
-                      )}
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{d.title}</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                          {d.slug}
+                  {gateDeps.map((d) => {
+                    const on = gateIncluded.get(d.projectId)
+                    // Undefined when the root pulled it in directly.
+                    const parentTitle = gateTitles.get(d.requiredBy)
+                    const parentOn = parentTitle === undefined || gateIncluded.get(d.requiredBy)
+                    const canToggle = isOptionalDependency(d) && parentOn
+                    return (
+                      <label
+                        key={d.projectId}
+                        title={
+                          !gateChoosable
+                            ? undefined
+                            : !isOptionalDependency(d)
+                              ? 'Needed for it to work, so always installed'
+                              : !parentOn
+                                ? `Only needed by ${parentTitle}, which is left out`
+                                : undefined
+                        }
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.7rem',
+                          padding: '0.5rem',
+                          opacity: on ? 1 : 0.5,
+                          cursor: canToggle ? 'pointer' : 'default'
+                        }}
+                      >
+                        {gateChoosable && (
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            disabled={!canToggle}
+                            onChange={() => toggleDependency(d.projectId)}
+                            style={{ width: 'auto', margin: 0, flexShrink: 0 }}
+                          />
+                        )}
+                        {d.iconUrl ? (
+                          <img
+                            src={d.iconUrl}
+                            alt=""
+                            width={28}
+                            height={28}
+                            style={{ borderRadius: '0.3rem', flexShrink: 0, objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: '0.3rem',
+                              background: 'rgba(255,255,255,0.06)',
+                              flexShrink: 0
+                            }}
+                          />
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{d.title}</div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                            {TYPE_LABELS[d.projectType] || 'Project'} ·{' '}
+                            {parentTitle ? `needed by ${parentTitle}` : d.slug}
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  ))}
+                      </label>
+                    )
+                  })}
                 </div>
               </>
             )}
@@ -905,12 +977,24 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
               <button
                 className="btn"
                 style={{ flex: 1, justifyContent: 'center' }}
-                onClick={() => performAdd(pendingAdd.hit, pendingAdd.versionId)}
+                onClick={() =>
+                  performAdd(
+                    pendingAdd.hit,
+                    pendingAdd.versionId,
+                    pendingAdd.warning
+                      ? null
+                      : installPlan(gateDeps, pendingAdd.hit.projectId, gateUnticked)
+                  )
+                }
               >
                 <Download size={16} />
                 {pendingAdd.warning
                   ? 'Install anyway'
-                  : `Install all ${pendingAdd.deps.length + 1}`}
+                  : gateCount === gateDeps.length
+                    ? `Install all ${gateCount + 1}`
+                    : gateCount === 0
+                      ? 'Install without them'
+                      : `Install ${gateCount + 1}`}
               </button>
             </div>
           </div>
