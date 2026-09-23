@@ -6,7 +6,9 @@ import {
   Settings as SettingsIcon,
   RefreshCw,
   FolderOpen,
-  AlertTriangle
+  AlertTriangle,
+  Image as ImageIcon,
+  Sparkles
 } from 'lucide-react'
 
 // Internal Components
@@ -17,6 +19,13 @@ import InitPack from './components/InitPack'
 import CloneRepo from './components/CloneRepo'
 import Banner from './components/Banner'
 import ErrorBoundary from './components/ErrorBoundary'
+
+// Each kind of content gets its own sidebar entry, all rendering the same list.
+const CONTENT_VIEWS = [
+  { view: 'mods', kind: 'mod', label: 'Mods', Icon: Package },
+  { view: 'resourcepacks', kind: 'resourcepack', label: 'Resource Packs', Icon: ImageIcon },
+  { view: 'shaderpacks', kind: 'shaderpack', label: 'Shaders', Icon: Sparkles }
+]
 
 function App() {
   const [view, setView] = useState('mods')
@@ -175,10 +184,21 @@ function App() {
       )
     }
 
-    // Stage 4: Normal view
+    // Stage 4: Normal view. The content tabs share one list component; each
+    // also gets the whole pack, for checks that span kinds.
+    const contentView = CONTENT_VIEWS.find((c) => c.view === view)
+    if (contentView) {
+      return (
+        <ModList
+          kind={contentView.kind}
+          mods={mods.filter((m) => m.kind === contentView.kind)}
+          allMods={mods}
+          onRefresh={reloadData}
+        />
+      )
+    }
+
     switch (view) {
-      case 'mods':
-        return <ModList mods={mods} onRefresh={reloadData} />
       case 'git':
         return <GitStatus onRefresh={reloadData} />
       case 'settings':
@@ -205,16 +225,22 @@ function App() {
 
         {/* Real buttons, so the sidebar works from the keyboard and with screen readers. */}
         <nav aria-label="Main" style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <button
-            type="button"
-            className={`nav-item ${view === 'mods' ? 'active' : ''}`}
-            aria-current={view === 'mods' ? 'page' : undefined}
-            disabled={!projectPath}
-            onClick={() => setView('mods')}
-          >
-            <Package size={18} />
-            Mods
-          </button>
+          {CONTENT_VIEWS.map(({ view: target, kind, label, Icon }) => (
+            <button
+              key={target}
+              type="button"
+              className={`nav-item ${view === target ? 'active' : ''}`}
+              aria-current={view === target ? 'page' : undefined}
+              disabled={!projectPath}
+              onClick={() => setView(target)}
+            >
+              <Icon size={18} />
+              {label}
+              {packConfig && (
+                <span className="nav-count">{mods.filter((m) => m.kind === kind).length}</span>
+              )}
+            </button>
+          ))}
 
           <button
             type="button"

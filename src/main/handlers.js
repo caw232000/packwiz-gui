@@ -226,7 +226,16 @@ export function setupHandlers() {
     const res = await runPackwiz(args, opts)
     const addedEntries = contentEntries().filter((entry) => !before.has(entry))
     if (res.success) await defaultToClientSide(addedEntries)
-    return { ...res, added: addedEntries.map(slugOfEntry) }
+    return {
+      ...res,
+      added: addedEntries.map(slugOfEntry),
+      // Where each file landed: packwiz files by real type, so a shader link
+      // pasted on the Mods tab still ends up under shaderpacks/.
+      addedIn: addedEntries.map((entry) => ({
+        folder: entry.slice(0, entry.indexOf('/')),
+        slug: slugOfEntry(entry)
+      }))
+    }
   }
 
   /** Modrinth project ids already in the pack, from every content folder. */
@@ -588,14 +597,25 @@ export function setupHandlers() {
     return { ...refreshed, changed }
   })
 
-  // Update all mods
-  ipcMain.handle('packwiz-update-all', async () =>
-    runPackwiz(['update', '--all'], { timeout: TIMEOUT_UPDATE })
-  )
-
-  ipcMain.handle('packwiz-update-one', async (event, slug) => {
+  // Update one file. packwiz update --all cannot be limited to a folder, so a
+  // content tab's Update All calls this once per file. `changed` says whether
+  // packwiz actually moved the file to a new version.
+  ipcMain.handle('packwiz-update-one', async (event, slug, folder) => {
+    if (!projectPath) return noProject()
     if (!isValidSlug(slug)) return { success: false, error: 'That is not a valid file name.' }
-    return runPackwiz(['update', slug], { timeout: TIMEOUT_UPDATE })
+
+    const file = modFilePath(slug, folder)
+    const readFile = () => {
+      try {
+        return file ? fs.readFileSync(file, 'utf8') : null
+      } catch {
+        return null
+      }
+    }
+
+    const before = readFile()
+    const res = await runPackwiz(['update', slug], { timeout: TIMEOUT_UPDATE })
+    return { ...res, changed: readFile() !== before }
   })
 
   /**
@@ -605,13 +625,17 @@ export function setupHandlers() {
    * Modrinth has no bulk "latest version per project" endpoint, so this is one
    * request per project, run a few at a time to stay well inside the rate limit.
    */
-  ipcMain.handle('check-updates', async () => {
+  ipcMain.handle('check-updates', async (event, { kind: onlyKind } = {}) => {
     if (!projectPath) return { ok: false, error: 'No modpack folder is selected.' }
 
     const { mcVersion, loader } = packContext()
     const candidates = []
 
-    for (const { folder, kind } of CONTENT_FOLDERS) {
+    // Each content tab checks only its own kind; without one, everything.
+    const folders = isContentKind(onlyKind)
+      ? CONTENT_FOLDERS.filter((c) => c.kind === onlyKind)
+      : CONTENT_FOLDERS
+    for (const { folder, kind } of folders) {
       const dir = path.join(projectPath, folder)
       if (!fs.existsSync(dir)) continue
       for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.pw.toml'))) {

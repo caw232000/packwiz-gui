@@ -3,7 +3,12 @@ import ModPreview from './ModPreview'
 import ErrorBoundary from './ErrorBoundary'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
 import { SIDE_CHOICES } from '../lib/sides'
-import { contentSourceOf, externalFileUrl, DISPLAY_NAME_MAX } from '../../../shared/contentSources'
+import {
+  contentSourceOf,
+  externalFileUrl,
+  folderForKind,
+  DISPLAY_NAME_MAX
+} from '../../../shared/contentSources'
 import {
   Package,
   Eye,
@@ -34,6 +39,15 @@ const compactNumber = (n) => {
 
 const isUrl = (text) => /^https?:\/\//i.test(text.trim())
 
+const KIND_TEXT = {
+  mod: { title: 'Add a Mod', many: 'mods' },
+  resourcepack: { title: 'Add a Resource Pack', many: 'resource packs' },
+  shaderpack: { title: 'Add a Shader', many: 'shaders' }
+}
+
+// The tab each content folder is shown on, to say where an add landed.
+const FOLDER_TABS = { mods: 'Mods', resourcepacks: 'Resource Packs', shaderpacks: 'Shaders' }
+
 const urlPanel = {
   display: 'flex',
   alignItems: 'center',
@@ -47,7 +61,14 @@ const urlPanel = {
  * Modrinth search with a per-result version picker. CurseForge has no key-free
  * search API, so CurseForge links are handled through the URL path instead.
  */
-export default function ModSearch({ installedSlugs, onAdded, onClose }) {
+export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClose }) {
+  const text = KIND_TEXT[kind] || KIND_TEXT.mod
+  // Resource packs and shaders only ever run on clients.
+  const defaultSide = kind === 'mod' ? 'both' : 'client'
+  // Only mods are filtered by the pack's mod loader; the rest by Minecraft
+  // version alone, so the loader is only worth showing for mods.
+  const showLoader = kind === 'mod'
+
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('relevance')
   const [results, setResults] = useState([])
@@ -71,7 +92,7 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
   // packwiz url add needs a name of its own: a direct link carries nothing the
   // app could use as one.
   const [externalName, setExternalName] = useState('')
-  const [externalSide, setExternalSide] = useState('both')
+  const [externalSide, setExternalSide] = useState(defaultSide)
 
   // Project being previewed, so a mod can be judged before adding it.
   const [preview, setPreview] = useState(null)
@@ -92,24 +113,41 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
     inputRef.current?.focus()
   }, [])
 
-  const runSearch = useCallback(async (q, index) => {
-    const id = ++requestId.current
-    setSearching(true)
-    setError(null)
+  const runSearch = useCallback(
+    async (q, index) => {
+      const id = ++requestId.current
+      setSearching(true)
+      setError(null)
 
-    const res = await window.api.modrinthSearch({ query: q, index, limit: 20 })
+      const res = await window.api.modrinthSearch({ query: q, index, limit: 20, kind })
 
-    if (id !== requestId.current) return // a newer search superseded this one
-    setSearching(false)
+      if (id !== requestId.current) return // a newer search superseded this one
+      setSearching(false)
 
-    if (!res.ok) {
-      setError(res.error)
-      setResults([])
-      return
-    }
-    setResults(res.data.hits)
-    setTotalHits(res.data.totalHits)
-  }, [])
+      if (!res.ok) {
+        setError(res.error)
+        setResults([])
+        return
+      }
+      setResults(res.data.hits)
+      setTotalHits(res.data.totalHits)
+    },
+    [kind]
+  )
+
+  // packwiz files what it adds by its real type, so a link pasted on the wrong
+  // tab still lands in the right folder. Say which tab, so it is not "missing".
+  const elsewhereOf = (addedIn = []) => {
+    const tabs = [
+      ...new Set(
+        addedIn
+          .filter((a) => a.folder !== folderForKind(kind))
+          .map((a) => FOLDER_TABS[a.folder])
+          .filter(Boolean)
+      )
+    ]
+    return tabs.length > 0 ? tabs.join(' and ') : null
+  }
 
   // Debounce typing so a search is not fired on every keystroke.
   useEffect(() => {
@@ -129,7 +167,7 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
     setExpanded(hit.projectId)
 
     if (versions[hit.projectId]) return
-    const res = await window.api.modrinthVersions(hit.projectId)
+    const res = await window.api.modrinthVersions(hit.projectId, { kind })
     setVersions((prev) => ({
       ...prev,
       [hit.projectId]: res.ok ? res.data : { error: res.error }
@@ -149,7 +187,7 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
       // installed rather than what we predicted.
       const added = res.added?.length ? res.added : [hit.slug]
       setJustAdded((prev) => [...prev, hit.slug, ...added])
-      setLastAdded({ title: hit.title, added })
+      setLastAdded({ title: hit.title, added, elsewhere: elsewhereOf(res.addedIn) })
       onAdded()
     } else {
       setError(`Could not add "${hit.title}": ${res.error}`)
@@ -162,7 +200,11 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
     setLastAdded(null)
     setAdding(hit.projectId)
 
-    const res = await window.api.modrinthDependencies({ projectId: hit.projectId, versionId })
+    const res = await window.api.modrinthDependencies({
+      projectId: hit.projectId,
+      versionId,
+      kind
+    })
     setAdding(null)
 
     // A failed dependency lookup must not block the install; packwiz resolves
@@ -192,7 +234,11 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
       setQuery('')
       if (res.added?.length) {
         setJustAdded((prev) => [...prev, ...res.added])
-        setLastAdded({ title: res.added[0], added: res.added })
+        setLastAdded({
+          title: res.added[0],
+          added: res.added,
+          elsewhere: elsewhereOf(res.addedIn)
+        })
       }
       onAdded()
     } else {
@@ -207,13 +253,18 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
     setError(null)
     setLastAdded(null)
 
-    const res = await window.api.packwizAddExternal({ name, url: externalUrl, side: externalSide })
+    const res = await window.api.packwizAddExternal({
+      name,
+      url: externalUrl,
+      side: externalSide,
+      kind
+    })
 
     setAdding(null)
     if (res.success) {
       setQuery('')
       setExternalName('')
-      setExternalSide('both')
+      setExternalSide(defaultSide)
       if (res.added?.length) {
         setJustAdded((prev) => [...prev, ...res.added])
         setLastAdded({ title: name, added: res.added })
@@ -236,13 +287,13 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
   return (
     <div className="card" style={{ marginBottom: '2rem', border: '1px solid var(--accent)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-        <h3 style={{ margin: 0, flex: 1 }}>Add a Mod</h3>
+        <h3 style={{ margin: 0, flex: 1 }}>{text.title}</h3>
         {context.mcVersion && (
           <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
             filtered to{' '}
             <strong style={{ color: 'var(--accent)' }}>
               {context.mcVersion}
-              {context.loader ? ` · ${context.loader}` : ''}
+              {showLoader && context.loader ? ` · ${context.loader}` : ''}
             </strong>
           </span>
         )}
@@ -277,7 +328,7 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
           <input
             ref={inputRef}
             style={{ paddingLeft: '2.5rem' }}
-            placeholder="Search Modrinth, or paste a Modrinth / CurseForge URL"
+            placeholder={`Search Modrinth ${text.many}, or paste a link`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -336,6 +387,7 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
             {lastAdded.added.length > 1 &&
               ` and ${lastAdded.added.length - 1} dependency file(s): `}
             {lastAdded.added.length > 1 && lastAdded.added.join(', ')}
+            {lastAdded.elsewhere && `. See the ${lastAdded.elsewhere} tab.`}
           </span>
           <button
             onClick={() => setLastAdded(null)}
@@ -637,7 +689,7 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
                       {Array.isArray(rowVersions) && rowVersions.length === 0 && (
                         <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                           No versions match {context.mcVersion}
-                          {context.loader ? ` / ${context.loader}` : ''}.
+                          {showLoader && context.loader ? ` / ${context.loader}` : ''}.
                         </div>
                       )}
 
@@ -683,12 +735,12 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
                 }}
               >
                 {query.trim()
-                  ? `No mods found for "${query.trim()}"${
+                  ? `No ${text.many} found for "${query.trim()}"${
                       context.mcVersion
-                        ? ` on ${context.mcVersion}${context.loader ? ` / ${context.loader}` : ''}`
+                        ? ` on ${context.mcVersion}${showLoader && context.loader ? ` / ${context.loader}` : ''}`
                         : ''
                     }.`
-                  : 'Start typing to search Modrinth mods. Add resource packs and shaders by pasting their Modrinth link.'}
+                  : `Start typing to search Modrinth ${text.many}, or paste a Modrinth, CurseForge or direct download link.`}
               </div>
             )}
           </div>
@@ -702,6 +754,7 @@ export default function ModSearch({ installedSlugs, onAdded, onClose }) {
           )}
         >
           <ModPreview
+            kind={kind}
             hit={preview}
             installed={isInstalled(preview)}
             onClose={() => setPreview(null)}

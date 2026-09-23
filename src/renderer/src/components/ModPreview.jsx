@@ -40,7 +40,7 @@ const SIDE_LABEL = { required: 'Required', optional: 'Optional', unsupported: 'N
  * Full project preview: screenshots, description and metadata, so a mod can be
  * judged without leaving the app for a browser.
  */
-export default function ModPreview({ hit, installed, onClose, onAdd }) {
+export default function ModPreview({ kind = 'mod', hit, installed, onClose, onAdd }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [versions, setVersions] = useState(null)
@@ -59,7 +59,7 @@ export default function ModPreview({ hit, installed, onClose, onAdd }) {
       else setError(res.error)
     })
 
-    window.api.modrinthVersions(hit.projectId).then((res) => {
+    window.api.modrinthVersions(hit.projectId, { kind }).then((res) => {
       if (cancelled) return
       setVersions(res.ok ? res.data : [])
     })
@@ -67,7 +67,7 @@ export default function ModPreview({ hit, installed, onClose, onAdd }) {
     return () => {
       cancelled = true
     }
-  }, [hit.projectId])
+  }, [hit.projectId, kind])
 
   const body = data ? renderMarkdown(data.body) : null
   const gallery = data?.gallery || []

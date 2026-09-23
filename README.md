@@ -54,20 +54,25 @@ source by the [Release workflow](.github/workflows/release.yml).
 
 - **Create a pack** - fills in every `packwiz init` option from a form, so the
   CLI never stops to ask a question.
-- **Search and add** - search Modrinth from inside the app, automatically
-  filtered to your pack's Minecraft version and mod loader. Adding installs the
-  latest compatible version, or pick a specific one. CurseForge works by URL,
-  since its search API needs a key.
+- **Search and add** - search Modrinth for mods, resource packs and shaders
+  from inside the app, automatically filtered to your pack's Minecraft version
+  (and, for mods, its loader). Adding installs the latest compatible version,
+  or pick a specific one. CurseForge works by URL, since its search API needs a
+  key.
 - **Mod preview** - screenshots, the full description, downloads, followers,
   client/server support, license and project links for any search result.
 - **Dependency preview** - packwiz installs a mod's required dependencies
   itself, so before adding anything the app shows what else is about to land
   in your pack, then reports what actually did.
-- **Manage content** - mods, resource packs and shader packs in one list. Check
-  for updates and apply them one at a time or all at once; pinned files are
-  left alone.
-- **Direct download links** - add a mod you host yourself from any http or
-  https link, with its own name and side. These carry no update information, so
+- **Manage content** - mods, resource packs and shaders each have their own
+  tab. Check for updates and apply them one at a time or all at once; pinned
+  files are left alone. Resource packs and shaders are set to install on
+  clients only, since servers never use them.
+- **Shader loader check** - shaders do nothing without Iris, Oculus or
+  OptiFine. The Shaders tab says when the pack has none, and offers to add the
+  right one when Modrinth has a build for your pack.
+- **Direct download links** - add a mod, resource pack or shader you host
+  yourself from any http or https link, with its own name and side. These carry no update information, so
   a fetch-again button picks up a new build at the same link and keeps the side
   and optional settings.
 - **File settings** - mark a mod, resource pack or shader as optional, with a

@@ -19,9 +19,8 @@ const api = {
   packwizAddExternal: (opts) => ipcRenderer.invoke('packwiz-add-external', opts),
   packwizRefetchExternal: (slug, folder) =>
     ipcRenderer.invoke('packwiz-refetch-external', slug, folder),
-  packwizUpdateAll: () => ipcRenderer.invoke('packwiz-update-all'),
-  packwizUpdateOne: (slug) => ipcRenderer.invoke('packwiz-update-one', slug),
-  checkUpdates: () => ipcRenderer.invoke('check-updates'),
+  packwizUpdateOne: (slug, folder) => ipcRenderer.invoke('packwiz-update-one', slug, folder),
+  checkUpdates: (opts) => ipcRenderer.invoke('check-updates', opts),
   packContext: () => ipcRenderer.invoke('pack-context'),
   modrinthSearch: (opts) => ipcRenderer.invoke('modrinth-search', opts),
   modrinthVersions: (projectId, opts) => ipcRenderer.invoke('modrinth-versions', projectId, opts),

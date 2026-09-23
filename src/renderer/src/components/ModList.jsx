@@ -1,9 +1,10 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import ModSearch from './ModSearch'
 import Banner from './Banner'
 import ConfirmDialog from './ConfirmDialog'
 import ModFileDialog from './ModFileDialog'
 import { useEscapeKey, useFocusTrap } from '../lib/hooks'
+import { hasShaderLoader, suggestedShaderLoader } from '../lib/shaderLoader'
 import { contentSourceOf } from '../../../shared/contentSources'
 import {
   Plus,
@@ -21,10 +22,17 @@ import {
   SlidersHorizontal
 } from 'lucide-react'
 
-const KIND_LABELS = {
-  mod: null, // the common case needs no badge
-  resourcepack: 'Resource pack',
-  shaderpack: 'Shader'
+// The wording for each content tab. Every tab holds a single kind, so rows no
+// longer need a badge saying what they are.
+const KIND_COPY = {
+  mod: { title: 'Mods', add: 'Add Mod', one: 'mod', many: 'mods' },
+  resourcepack: {
+    title: 'Resource Packs',
+    add: 'Add Resource Pack',
+    one: 'resource pack',
+    many: 'resource packs'
+  },
+  shaderpack: { title: 'Shaders', add: 'Add Shader', one: 'shader', many: 'shaders' }
 }
 
 const SOURCE_LABELS = {
@@ -42,7 +50,11 @@ const hostOf = (url) => {
   }
 }
 
-export default function ModList({ mods, onRefresh }) {
+const LOADER_NAMES = { fabric: 'Fabric', quilt: 'Quilt', neoforge: 'NeoForge', forge: 'Forge' }
+const loaderName = (loader) => LOADER_NAMES[loader] || loader
+
+export default function ModList({ kind = 'mod', mods, allMods = mods, onRefresh }) {
+  const copy = KIND_COPY[kind] || KIND_COPY.mod
   const [searchTerm, setSearchTerm] = useState('')
   const [showSearch, setShowSearch] = useState(false)
   const [busyAction, setBusyAction] = useState(null)
@@ -70,7 +82,17 @@ export default function ModList({ mods, onRefresh }) {
   const [editFile, setEditFile] = useState(null)
   const [savingFile, setSavingFile] = useState(false)
 
-  const installedSlugs = new Set(mods.map((m) => m.slug))
+  // Update All runs file by file; this drives its progress line and Stop.
+  const [updateProgress, setUpdateProgress] = useState(null)
+  const cancelUpdate = useRef(false)
+
+  // The shader loader to offer, once looked up, and a pending consent for it.
+  const [loaderOffer, setLoaderOffer] = useState(null)
+  const [confirmLoader, setConfirmLoader] = useState(null)
+
+  // The whole pack, not just this tab: search and import must recognise a
+  // project as installed whichever tab it lives on.
+  const installedSlugs = new Set(allMods.map((m) => m.slug))
 
   const filteredMods = mods.filter((m) => m.name.toLowerCase().includes(searchTerm.toLowerCase()))
 
@@ -136,7 +158,7 @@ export default function ModList({ mods, onRefresh }) {
   const handleCheckUpdates = async () => {
     setChecking(true)
     setBanner(null)
-    const res = await window.api.checkUpdates()
+    const res = await window.api.checkUpdates({ kind })
     setChecking(false)
 
     if (!res.ok) {
@@ -175,7 +197,7 @@ export default function ModList({ mods, onRefresh }) {
   const handleUpdateOne = async (mod) => {
     setBusyAction(mod.slug)
     setBanner(null)
-    const res = await window.api.packwizUpdateOne(mod.slug)
+    const res = await window.api.packwizUpdateOne(mod.slug, mod.folder)
     setBusyAction(null)
 
     if (res.success) {
@@ -188,15 +210,119 @@ export default function ModList({ mods, onRefresh }) {
     }
   }
 
+  // packwiz update --all cannot be limited to one folder, so each tab updates
+  // its own files one at a time. Direct-URL files have no update system, and
+  // pinned files are meant to stay where they are.
   const handleUpdateAll = async () => {
+    const targets = mods.filter(
+      (m) => (m.source === 'modrinth' || m.source === 'curseforge') && !m.pinned && !m.error
+    )
+    if (targets.length === 0) {
+      notify(
+        'info',
+        `No ${copy.many} to update`,
+        'Only Modrinth and CurseForge files that are not pinned can be updated.'
+      )
+      return
+    }
+
     setBusyAction('update-all')
     setBanner(null)
-    const res = await window.api.packwizUpdateAll()
+    cancelUpdate.current = false
+    const failures = []
+    let updated = 0
+    let done = 0
+
+    for (const mod of targets) {
+      if (cancelUpdate.current) break
+      done++
+      setUpdateProgress(`Updating ${done} of ${targets.length}: ${mod.name}`)
+      const res = await window.api.packwizUpdateOne(mod.slug, mod.folder)
+      if (!res.success) failures.push(`${mod.name}: ${res.error}`)
+      else if (res.changed) updated++
+    }
+
+    setUpdateProgress(null)
     setBusyAction(null)
-    if (res.success) {
-      setUpdates(null)
-      onRefresh()
-    } else fail('Update all failed', res.error)
+    setUpdates(null)
+    onRefresh()
+
+    const stopped = cancelUpdate.current ? ` Stopped after ${done} of ${targets.length}.` : ''
+    const summary = `${updated} of ${done} ${done === 1 ? copy.one : copy.many} updated.${stopped}`
+    if (failures.length > 0) {
+      fail(`${failures.length} could not be updated`, `${summary}\n${failures.join('\n')}`)
+    } else {
+      notify('success', updated > 0 ? `Updated ${copy.many}` : 'Everything is up to date', summary)
+    }
+  }
+
+  // Shader packs do nothing without a shader loader mod. Only asked on the
+  // Shaders tab, and only once it actually has shaders.
+  const needsShaderLoader = kind === 'shaderpack' && mods.length > 0 && !hasShaderLoader(allMods)
+
+  useEffect(() => {
+    if (!needsShaderLoader) return
+    let cancelled = false
+    const lookUp = async () => {
+      const ctx = await window.api.packContext()
+      const loader = suggestedShaderLoader(ctx.loader)
+      // Offer a loader only when Modrinth has a build of it for this pack:
+      // Oculus, for one, has none for recent Minecraft versions.
+      const res = loader
+        ? await window.api.modrinthVersions(loader.projectId, { kind: 'mod' })
+        : null
+      if (cancelled) return
+      setLoaderOffer({
+        loader,
+        available: !!res?.ok && res.data.length > 0,
+        mcVersion: ctx.mcVersion,
+        packLoader: ctx.loader
+      })
+    }
+    lookUp()
+    return () => {
+      cancelled = true
+    }
+  }, [needsShaderLoader])
+
+  const installShaderLoader = async (loader) => {
+    setConfirmLoader(null)
+    setBusyAction('shader-loader')
+    setBanner(null)
+    const res = await window.api.packwizAddModrinth({ projectId: loader.projectId })
+    setBusyAction(null)
+    if (!res.success) {
+      fail(`Could not add ${loader.name}`, res.error)
+      return
+    }
+    const extras = (res.added || []).filter((slug) => slug !== loader.slug)
+    notify(
+      'success',
+      `Added ${loader.name}`,
+      extras.length > 0
+        ? `packwiz also added ${extras.join(', ')}, which ${loader.name} needs. They are on the Mods tab.`
+        : `It is on the Mods tab. Shaders in this pack can now load.`
+    )
+    onRefresh()
+  }
+
+  // The same consent rule as search: say what else packwiz will install first.
+  const handleAddShaderLoader = async (loader) => {
+    setBusyAction('shader-loader')
+    const deps = await window.api.modrinthDependencies({
+      projectId: loader.projectId,
+      kind: 'mod'
+    })
+    setBusyAction(null)
+    if (deps.ok && deps.data.length === 0) {
+      await installShaderLoader(loader)
+      return
+    }
+    setConfirmLoader({
+      loader,
+      deps: deps.ok ? deps.data : [],
+      warning: deps.ok ? null : deps.error
+    })
   }
 
   const handleSelectImportFile = async () => {
@@ -301,17 +427,23 @@ export default function ModList({ mods, onRefresh }) {
           marginBottom: '2rem'
         }}
       >
-        <h2 style={{ marginBottom: 0 }}>Installed Content ({mods.length})</h2>
+        <h2 style={{ marginBottom: 0 }}>
+          {copy.title} ({mods.length})
+        </h2>
         <div style={{ display: 'flex', gap: '1rem' }}>
-          <button className="btn btn-secondary" onClick={() => setShowImportModal(true)}>
-            <Download size={16} />
-            Import List
-          </button>
+          {/* An exported modlist mixes kinds; packwiz files each link by its
+              real type, so importing lives on the Mods tab alone. */}
+          {kind === 'mod' && (
+            <button className="btn btn-secondary" onClick={() => setShowImportModal(true)}>
+              <Download size={16} />
+              Import List
+            </button>
+          )}
           <button
             className="btn btn-secondary"
             onClick={handleCheckUpdates}
-            disabled={checking}
-            title="Checks files added from Modrinth. CurseForge and direct-URL files are not checked."
+            disabled={checking || busyAction === 'update-all'}
+            title={`Checks ${copy.many} added from Modrinth. CurseForge and direct-URL files are not checked.`}
           >
             <ArrowUpCircle size={16} className={checking ? 'spin' : ''} />
             Check Updates
@@ -320,18 +452,20 @@ export default function ModList({ mods, onRefresh }) {
             className="btn btn-secondary"
             onClick={handleUpdateAll}
             disabled={busyAction === 'update-all'}
-            title="Updates every file packwiz can update, including CurseForge. Pinned files are left alone."
+            title={`Updates every ${copy.one} on this tab that packwiz can update, including CurseForge. Pinned files are left alone.`}
           >
             <RefreshCw size={16} className={busyAction === 'update-all' ? 'spin' : ''} />
             Update All
           </button>
           <button className="btn" onClick={() => setShowSearch((v) => !v)}>
             <Plus size={16} />
-            Add Mod
+            {copy.add}
           </button>
         </div>
       </header>
 
+      {/* The result of the last action sits right under the buttons, above
+          the standing shader loader warning. */}
       {banner && (
         <Banner
           tone={banner.tone || 'error'}
@@ -342,8 +476,69 @@ export default function ModList({ mods, onRefresh }) {
         </Banner>
       )}
 
+      {updateProgress && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            marginBottom: '1.25rem',
+            padding: '0.7rem 1rem',
+            background: 'rgba(56, 189, 248, 0.1)',
+            border: '1px solid rgba(56, 189, 248, 0.3)',
+            borderRadius: '0.5rem',
+            color: 'var(--accent)',
+            fontSize: '0.85rem'
+          }}
+        >
+          <RefreshCw size={16} className="spin" style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1, minWidth: 0 }}>{updateProgress}</span>
+          <button
+            className="btn btn-secondary"
+            style={{ padding: '0.3rem 0.8rem' }}
+            onClick={() => {
+              cancelUpdate.current = true
+            }}
+            title="Finish the file being updated now, then stop"
+          >
+            <Square size={12} /> Stop
+          </button>
+        </div>
+      )}
+
+      {needsShaderLoader && loaderOffer && (
+        <Banner tone="warning" title="These shaders need a shader loader">
+          {loaderOffer.loader && loaderOffer.available ? (
+            <>
+              Shader packs do nothing on their own, and this pack has no Iris, Oculus or OptiFine.{' '}
+              {loaderOffer.loader.name} loads them on {loaderName(loaderOffer.packLoader)}.
+              <div style={{ marginTop: '0.6rem' }}>
+                <button
+                  className="btn"
+                  style={{ padding: '0.35rem 0.9rem' }}
+                  onClick={() => handleAddShaderLoader(loaderOffer.loader)}
+                  disabled={busyAction === 'shader-loader'}
+                >
+                  {busyAction === 'shader-loader' ? (
+                    <RefreshCw size={14} className="spin" />
+                  ) : (
+                    <Plus size={14} />
+                  )}
+                  Add {loaderOffer.loader.name}
+                </button>
+              </div>
+            </>
+          ) : loaderOffer.loader ? (
+            `Shader packs do nothing on their own, and this pack has no Iris, Oculus or OptiFine. ${loaderOffer.loader.name} would load them, but Modrinth has no build of it for Minecraft ${loaderOffer.mcVersion} on ${loaderName(loaderOffer.packLoader)}, so the app cannot add it.`
+          ) : (
+            'Shader packs do nothing on their own: they need a shader loader mod such as Iris or OptiFine. This pack has no mod loader for Iris to run on, so the app cannot add one.'
+          )}
+        </Banner>
+      )}
+
       {showSearch && (
         <ModSearch
+          kind={kind}
           installedSlugs={installedSlugs}
           onAdded={onRefresh}
           onClose={() => setShowSearch(false)}
@@ -364,7 +559,7 @@ export default function ModList({ mods, onRefresh }) {
           />
           <input
             style={{ paddingLeft: '2.5rem' }}
-            placeholder="Search mods..."
+            placeholder={`Search ${copy.many}...`}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -392,18 +587,6 @@ export default function ModList({ mods, onRefresh }) {
                         style={{ color: 'var(--warning)', flexShrink: 0 }}
                         aria-label="Pinned"
                       />
-                    )}
-                    {KIND_LABELS[mod.kind] && (
-                      <span
-                        className="status-badge"
-                        style={{
-                          background: 'rgba(168, 85, 247, 0.12)',
-                          color: '#a855f7',
-                          border: '1px solid rgba(168, 85, 247, 0.25)'
-                        }}
-                      >
-                        {KIND_LABELS[mod.kind]}
-                      </span>
                     )}
                     {mod.option && (
                       <span
@@ -559,7 +742,7 @@ export default function ModList({ mods, onRefresh }) {
 
         {filteredMods.length === 0 && (
           <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
-            {mods.length === 0 ? 'Nothing installed yet.' : 'Nothing matches your search.'}
+            {mods.length === 0 ? `No ${copy.many} yet.` : 'Nothing matches your search.'}
           </div>
         )}
       </div>
@@ -577,6 +760,19 @@ export default function ModList({ mods, onRefresh }) {
             {confirmRemove.folder}/{confirmRemove.filename}
           </code>{' '}
           from the pack.
+        </ConfirmDialog>
+      )}
+
+      {confirmLoader && (
+        <ConfirmDialog
+          title={`Add ${confirmLoader.loader.name}?`}
+          confirmLabel={`Add ${confirmLoader.loader.name}`}
+          onCancel={() => setConfirmLoader(null)}
+          onConfirm={() => installShaderLoader(confirmLoader.loader)}
+        >
+          {confirmLoader.warning
+            ? `Could not check what ${confirmLoader.loader.name} depends on (${confirmLoader.warning}). packwiz will still add anything it requires.`
+            : `${confirmLoader.loader.name} needs ${confirmLoader.deps.map((d) => d.title).join(', ')}, so packwiz will add ${confirmLoader.deps.length === 1 ? 'that' : 'those'} to the Mods tab too.`}
         </ConfirmDialog>
       )}
 
