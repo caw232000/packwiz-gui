@@ -366,6 +366,41 @@ button.help-link {
   font-size: 0.92rem;
 }
 
+/* Links to the project's tracker page, in Settings and under the Help list. */
+.tracker-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.85rem;
+  font-size: 0.85rem;
+}
+
+.tracker-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.tracker-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Stacked like the article list above them. */
+.tracker-links.help-nav-links {
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.tracker-links.help-nav-links a {
+  padding: 0.45rem 0.65rem;
+  line-height: 1.3;
+}
+
 /* The share card as it sits inside a Help article. */
 .share-inline {
   padding: 1rem;

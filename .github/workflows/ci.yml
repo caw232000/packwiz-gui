@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   check:
-    # The app ships for Windows, so that is where it is verified.
+    # Lint, tests and the Vite build do not depend on the platform, so one is
+    # enough here. The Release workflow packages Windows and macOS.
     runs-on: windows-latest
     steps:
       # Actions are pinned to commit SHAs; Dependabot keeps them up to date.

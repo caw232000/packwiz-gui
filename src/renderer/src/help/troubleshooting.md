@@ -44,3 +44,7 @@ A file changed after it was added. For a direct download link, use **Fetch again
 ## Changing the Minecraft version or mod loader
 
 The app cannot change these after a pack is created. packwiz's command line can (`packwiz migrate`), or you can start a new pack and import the old one's modlist.
+
+## Still stuck?
+
+Check the [help pages online](https://protracker.cwhit.net/p/packwiz-gui/docs), or [report the problem](https://protracker.cwhit.net/p/packwiz-gui) on the project's tracker. Say which version of PackWiz GUI you use (it is in **Settings**, under **About**) and what you were doing when it went wrong.

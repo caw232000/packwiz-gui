@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import Banner from './Banner'
 import InfoTip from './InfoTip'
+import TrackerLinks from './TrackerLinks'
 import { homepage, version } from '../../../../package.json'
 
 const LOADER_KEYS = ['fabric', 'forge', 'neoforge', 'quilt', 'liteloader']
@@ -334,6 +335,7 @@ export default function Settings({ config, projectPath, onRefresh, onSelectProje
           </a>
           . License texts for the app and everything it bundles are in its resources folder.
         </p>
+        <TrackerLinks />
       </div>
 
       <style>{`

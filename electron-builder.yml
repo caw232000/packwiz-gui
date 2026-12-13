@@ -21,8 +21,8 @@ extraResources:
     to: THIRD_PARTY_NOTICES.md
   - from: out/renderer/THIRD_PARTY_LICENSES.txt
     to: THIRD_PARTY_LICENSES.txt
-# Windows is the released platform. macOS builds locally with npm run build:mac.
-# Linux is not packaged.
+# Releases are built for Windows (portable) and macOS (dmg and zip) by the
+# Release workflow. Linux is not packaged.
 win:
   executableName: PackWizGUI
   # packwiz and the licenses of the Go modules compiled into it. npm run
