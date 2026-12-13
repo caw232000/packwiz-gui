@@ -3,8 +3,8 @@ import { spawnSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { simpleGit } from 'simple-git'
 import {
+  createGit,
   repoNameFromUrl,
   isValidBranchName,
   cloneRepo,
@@ -44,8 +44,10 @@ function write(dir, file, content) {
 async function identity(git) {
   await git.addConfig('user.name', 'Test')
   await git.addConfig('user.email', 'test@example.invalid')
-  // A developer's global signing config must not break the suite.
-  await git.addConfig('commit.gpgsign', 'false')
+  // A developer's global signing config must not break the suite. Set by git
+  // directly, as the app's strict instances only write keys on the safe list.
+  const dir = (await git.revparse(['--show-toplevel'])).trim()
+  spawnSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: dir })
 }
 
 async function commitAll(git, message) {
@@ -61,8 +63,8 @@ async function fixture() {
   fs.mkdirSync(origin)
   fs.mkdirSync(work)
 
-  await simpleGit(origin).init(['--bare', '-b', 'main'])
-  const git = simpleGit(work)
+  await createGit(origin).init(['--bare', '-b', 'main'])
+  const git = createGit(work)
   await git.init(['-b', 'main'])
   await identity(git)
   write(work, 'pack.toml', 'name = "test"\n')
@@ -142,7 +144,7 @@ describe.skipIf(!hasGit)('cloneRepo', () => {
 
     const res = await cloneRepo({ url: origin, parentDir: tempDir(), branch: 'test' })
     expect(res.success).toBe(true)
-    expect((await listBranches(simpleGit(res.path))).current).toBe('test')
+    expect((await listBranches(createGit(res.path))).current).toBe('test')
   })
 
   it('leaves no partial folder behind when a clone fails', async () => {
@@ -159,7 +161,7 @@ describe.skipIf(!hasGit)('branches', () => {
     await git.checkoutLocalBranch('test')
     await git.push(['-u', 'origin', 'test'])
 
-    const clone = simpleGit((await cloneRepo({ url: origin, parentDir: tempDir() })).path)
+    const clone = createGit((await cloneRepo({ url: origin, parentDir: tempDir() })).path)
     const branches = await listBranches(clone)
 
     expect(branches.current).toBe('main')
@@ -173,7 +175,7 @@ describe.skipIf(!hasGit)('branches', () => {
     const { origin, git } = await fixture()
     await git.checkoutLocalBranch('test')
     await git.push(['-u', 'origin', 'test'])
-    const clone = simpleGit((await cloneRepo({ url: origin, parentDir: tempDir() })).path)
+    const clone = createGit((await cloneRepo({ url: origin, parentDir: tempDir() })).path)
 
     expect(await switchBranch(clone, 'test')).toMatchObject({ success: true, fromRemote: true })
     expect((await clone.status()).tracking).toBe('origin/test')
@@ -232,10 +234,10 @@ describe.skipIf(!hasGit)('deleteBranch', () => {
     const { git, origin } = await fixture()
     await git.checkoutLocalBranch('test')
     await git.push(['-u', 'origin', 'test'])
-    expect((await simpleGit(origin).branchLocal()).all).toContain('test')
+    expect((await createGit(origin).branchLocal()).all).toContain('test')
 
     expect(await deleteRemoteBranch(git, 'test', null)).toEqual({ success: true })
-    expect((await simpleGit(origin).branchLocal()).all).not.toContain('test')
+    expect((await createGit(origin).branchLocal()).all).not.toContain('test')
   })
 })
 
@@ -250,7 +252,7 @@ describe.skipIf(!hasGit)('mergeBranch', () => {
     expect(res).toMatchObject({ success: true, merged: true, pushed: true })
     expect((await listBranches(git)).current).toBe('main')
 
-    const onOrigin = await simpleGit(origin).raw(['ls-tree', '-r', '--name-only', 'main'])
+    const onOrigin = await createGit(origin).raw(['ls-tree', '-r', '--name-only', 'main'])
     expect(onOrigin).toContain('mods/sodium.pw.toml')
   })
 
@@ -309,7 +311,7 @@ describe.skipIf(!hasGit)('pullBranch', () => {
   async function twoClones() {
     const { origin, git, work } = await fixture()
     const cloned = await cloneRepo({ url: origin, parentDir: tempDir() })
-    const other = simpleGit(cloned.path)
+    const other = createGit(cloned.path)
     await identity(other)
     return { git, work, other, otherDir: cloned.path }
   }
@@ -364,7 +366,7 @@ describe.skipIf(!hasGit)('share link details', () => {
     const { work } = await fixture()
     const packDir = path.join(work, 'packs', 'mine')
     fs.mkdirSync(packDir, { recursive: true })
-    expect(await repoPrefix(simpleGit(packDir))).toBe('packs/mine/')
+    expect(await repoPrefix(createGit(packDir))).toBe('packs/mine/')
   })
 
   it('knows no default branch for a repository created locally and pushed', async () => {
@@ -375,8 +377,8 @@ describe.skipIf(!hasGit)('share link details', () => {
   it('learns the default branch from origin when cloned', async () => {
     const { root, origin } = await fixture()
     const clone = path.join(root, 'clone')
-    await simpleGit().clone(origin, clone)
-    expect(await remoteDefaultBranch(simpleGit(clone))).toBe('main')
+    await createGit().clone(origin, clone)
+    expect(await remoteDefaultBranch(createGit(clone))).toBe('main')
   })
 })
 

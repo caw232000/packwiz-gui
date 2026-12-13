@@ -13,10 +13,10 @@ and share the pack through GitHub without touching a terminal.
 Get the latest release from the
 [Releases page](https://github.com/caw232000/packwiz-gui/releases):
 
-- **Windows:** `PackWiz-GUI-Portable-<version>.exe`, a portable app with no
-  installer.
-- **macOS (Apple Silicon):** `PackWiz-GUI-<version>-mac-arm64.dmg`, or the
-  `.zip` of the same app.
+- **Windows 10 or 11 (64-bit):** `PackWiz-GUI-Portable-<version>.exe`, a
+  portable app with no installer.
+- **macOS 13 Ventura or later (Apple Silicon):**
+  `PackWiz-GUI-<version>-mac-arm64.dmg`, or the `.zip` of the same app.
 
 packwiz is bundled inside both. Each release also lists SHA-256 checksums in
 `SHA256SUMS.txt`.

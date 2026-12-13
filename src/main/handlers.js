@@ -2,7 +2,6 @@ import { ipcMain, dialog, app, BrowserWindow, shell } from 'electron'
 import { execFile } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import { simpleGit } from 'simple-git'
 import * as TOML from '@iarna/toml'
 import {
   saveToken,
@@ -51,7 +50,7 @@ export function setupHandlers() {
   // Kill a git command that has produced no output for this long. Without it a
   // fetch against an unreachable remote hangs the GitHub tab indefinitely.
   const GIT_SILENCE_TIMEOUT = 25_000
-  const newGit = (dir) => simpleGit(dir, { timeout: { block: GIT_SILENCE_TIMEOUT } })
+  const newGit = (dir) => gitOps.createGit(dir, { timeout: { block: GIT_SILENCE_TIMEOUT } })
 
   let git = projectPath ? newGit(projectPath) : null
   let packwizOverride = null
@@ -768,7 +767,7 @@ export function setupHandlers() {
       // ahead/behind are computed against the remote-tracking ref, which stays
       // stale until we fetch. Failing to fetch (offline, no auth, no remote)
       // must not break the rest of the status.
-      const token = loadToken()
+      const token = await loadToken()
       let fetchError = null
       if (shouldFetch) {
         try {
@@ -794,7 +793,7 @@ export function setupHandlers() {
             push: cleanUrl(r.refs?.push)
           }
         })),
-        hasToken: hasToken(),
+        hasToken: await hasToken(),
         fetched: shouldFetch,
         fetchError
       }
@@ -897,7 +896,7 @@ export function setupHandlers() {
   // Store the PAT encrypted with the OS keychain. The remote URL is left
   // clean; credentials are attached per-operation instead of persisted.
   ipcMain.handle('git-save-token', async (event, token) => {
-    const res = saveToken(typeof token === 'string' ? token.trim() : token)
+    const res = await saveToken(typeof token === 'string' ? token.trim() : token)
     if (!res.success) return res
 
     // If an older version of this app baked a token into origin, strip it now.
@@ -921,7 +920,7 @@ export function setupHandlers() {
   // Git Push
   ipcMain.handle('git-push', async (event, commitMessage) => {
     if (!git) return noProject()
-    const token = loadToken()
+    const token = await loadToken()
     try {
       await git.add('.')
 
@@ -986,7 +985,7 @@ export function setupHandlers() {
     if (!parentDir || !pickedDirs.has(path.resolve(parentDir))) {
       return { success: false, error: 'Choose where to clone with the folder picker.' }
     }
-    const token = loadToken()
+    const token = await loadToken()
     const res = await gitOps.cloneRepo({ url, parentDir, branch, token })
     if (!res.success) return res
 
@@ -1005,7 +1004,7 @@ export function setupHandlers() {
       const branches = await gitOps.listBranches(git)
       return { success: true, ...branches, uncommitted: await gitOps.uncommittedCount(git) }
     } catch (err) {
-      return { success: false, error: redact(err.message, loadToken()) }
+      return { success: false, error: redact(err.message, await loadToken()) }
     }
   })
 
@@ -1022,7 +1021,7 @@ export function setupHandlers() {
 
     if (!alsoRemote) return { success: true, deletedRemote: false }
 
-    const remote = await gitOps.deleteRemoteBranch(git, name, loadToken())
+    const remote = await gitOps.deleteRemoteBranch(git, name, await loadToken())
     return remote.success
       ? { success: true, deletedRemote: true }
       : {
@@ -1035,7 +1034,7 @@ export function setupHandlers() {
 
   ipcMain.handle('git-merge-branch', async (event, { from, into, push } = {}) => {
     if (!git) return noProject()
-    return gitOps.mergeBranch(git, { from, into, token: loadToken(), push })
+    return gitOps.mergeBranch(git, { from, into, token: await loadToken(), push })
   })
 
   // Which GitHub repository "origin" points at, so the UI can offer pull requests.
@@ -1052,7 +1051,7 @@ export function setupHandlers() {
 
   ipcMain.handle('github-repo-info', async () => ({
     repo: await originRepo(),
-    hasToken: hasToken()
+    hasToken: await hasToken()
   }))
 
   /**
@@ -1093,7 +1092,7 @@ export function setupHandlers() {
     try {
       return await shareContext()
     } catch (err) {
-      return { ok: false, reason: 'error', error: redact(err.message, loadToken()) }
+      return { ok: false, reason: 'error', error: redact(err.message, await loadToken()) }
     }
   })
 
@@ -1115,7 +1114,7 @@ export function setupHandlers() {
     try {
       ctx = await shareContext()
     } catch (err) {
-      return { ok: false, reason: 'error', error: redact(err.message, loadToken()) }
+      return { ok: false, reason: 'error', error: redact(err.message, await loadToken()) }
     }
     if (!ctx.ok) return ctx
     if (typeof branch !== 'string' || !ctx.pushed.includes(branch)) {
@@ -1180,7 +1179,7 @@ export function setupHandlers() {
       return { ok: false, error: 'Pick the branch to merge and the branch to merge into.' }
     if (from === into) return { ok: false, error: 'Pick two different branches.' }
 
-    const token = loadToken()
+    const token = await loadToken()
     if (!token) {
       return {
         ok: false,
@@ -1204,7 +1203,7 @@ export function setupHandlers() {
   // Git Pull - rolled back rather than left mid-rebase if it conflicts.
   ipcMain.handle('git-pull', async () => {
     if (!git) return noProject()
-    return gitOps.pullBranch(git, { token: loadToken() })
+    return gitOps.pullBranch(git, { token: await loadToken() })
   })
 
   // List Mods
@@ -1276,10 +1275,15 @@ export function setupHandlers() {
     }
   })
 
-  // Select Path
+  // Select Path. Electron opens the dialog in Downloads every time, so it
+  // starts in the last folder picked, or else beside the open pack.
+  let lastPickedDir = null
   ipcMain.handle('select-path', async (event, properties = ['openDirectory']) => {
-    const result = await dialog.showOpenDialog(currentWindow(), { properties })
+    const defaultPath = lastPickedDir || (projectPath && path.dirname(projectPath)) || undefined
+    const result = await dialog.showOpenDialog(currentWindow(), { properties, defaultPath })
     const picked = result.filePaths[0]
+    // Its parent, so the next dialog shows it among its neighbours.
+    if (picked) lastPickedDir = path.dirname(picked)
     if (picked && properties.includes('openFile')) pickedFiles.add(path.resolve(picked))
     if (picked && properties.includes('openDirectory')) pickedDirs.add(path.resolve(picked))
     return picked

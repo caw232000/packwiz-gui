@@ -83,8 +83,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node scripts/fetch-packwiz.mjs --force
-      # There is no Developer ID certificate, so electron-builder falls back to
-      # an ad-hoc signature, which Apple Silicon needs to run the app at all. It
+      # There is no Developer ID certificate, so electron-builder.yml asks for
+      # an ad hoc signature, which Apple Silicon needs to run the app at all. It
       # is not notarized.
       - run: npx electron-builder --mac --publish never
 
