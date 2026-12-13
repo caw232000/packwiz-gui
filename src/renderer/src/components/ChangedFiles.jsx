@@ -97,7 +97,7 @@ export default function ChangedFiles({ status }) {
               }}
             >
               <span
-                title={tag.title}
+                data-tip={tag.title}
                 style={{
                   flexShrink: 0,
                   width: '1.15rem',
@@ -122,7 +122,7 @@ export default function ChangedFiles({ status }) {
                   direction: 'rtl',
                   textAlign: 'left'
                 }}
-                title={f.path}
+                data-tip={f.path}
               >
                 {f.path}
               </span>

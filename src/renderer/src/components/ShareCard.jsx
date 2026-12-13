@@ -224,7 +224,7 @@ export default function ShareCard({ variant = 'card', refreshKey = 0 }) {
           className="btn btn-secondary"
           onClick={runCheck}
           disabled={!onGitHub || !!check?.busy}
-          title="Fetches the link the way packwiz-installer would, and compares it with your pack"
+          data-tip="Fetches the link the way packwiz-installer would, and compares it with your pack"
         >
           {check?.busy ? <RefreshCw size={15} className="spin" /> : <ShieldCheck size={15} />}
           Check link

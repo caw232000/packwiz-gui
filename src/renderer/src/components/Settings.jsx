@@ -138,7 +138,7 @@ export default function Settings({ config, projectPath, onRefresh, onSelectProje
                     })
                   }
                 }}
-                title="Show this pack in your file manager"
+                data-tip="Show this pack in your file manager"
               >
                 <ExternalLink size={15} />
                 Reveal

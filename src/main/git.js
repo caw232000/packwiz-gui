@@ -16,6 +16,16 @@ export { repoNameFromUrl }
  * the single place that knows which directory is active.
  */
 
+/**
+ * Every simple-git instance the app uses. Strict mode rejects, rather than
+ * only logging, any git config write or git environment variable that is not
+ * on simple-git's safe list. The app writes one, http.extraHeader for the
+ * token, and that is on the list. `options` passes on extras such as a timeout.
+ */
+export function createGit(dir, options = {}) {
+  return simpleGit(dir, { ...options, strict: true })
+}
+
 /** git's own rules, reduced to the cases a user is likely to hit. */
 export function isValidBranchName(name) {
   if (!name || typeof name !== 'string') return false
@@ -91,7 +101,7 @@ export async function cloneRepo({ url, parentDir, branch, token }) {
   args.push(cleanUrl(url.trim()), destination)
 
   try {
-    await simpleGit(parentDir).raw(args)
+    await createGit(parentDir).raw(args)
   } catch (err) {
     // A failed clone can leave a partial directory behind.
     try {

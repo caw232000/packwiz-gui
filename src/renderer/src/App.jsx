@@ -21,6 +21,7 @@ import CloneRepo from './components/CloneRepo'
 import Banner from './components/Banner'
 import ErrorBoundary from './components/ErrorBoundary'
 import Help from './components/Help'
+import Tooltips from './components/Tooltips'
 import { HelpContext } from './lib/help'
 import { ARTICLES, DEFAULT_ARTICLE } from './help'
 
@@ -344,6 +345,8 @@ function App() {
             {renderContent()}
           </ErrorBoundary>
         </main>
+
+        <Tooltips />
 
         <style>{`
         .spin { animation: spin 1s linear infinite; }

@@ -30,7 +30,7 @@ export default function PasteButton({ onPaste, disabled, title = 'Paste from cli
       className="btn btn-secondary"
       onClick={handleClick}
       disabled={disabled}
-      title={title}
+      data-tip={title}
       style={{ flexShrink: 0, padding: '0.5rem 0.8rem' }}
     >
       {justPasted ? (

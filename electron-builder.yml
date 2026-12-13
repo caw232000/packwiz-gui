@@ -39,6 +39,14 @@ portable:
   artifactName: PackWiz-GUI-Portable-${version}.${ext}
 mac:
   category: public.app-category.developer-tools
+  # There is no Developer ID certificate. Without this electron-builder skips
+  # signing, leaving only the linker's signature on the executable, and macOS
+  # calls a downloaded copy damaged. '-' signs the whole app ad hoc, which lets
+  # it open with the Open Anyway step.
+  identity: '-'
+  # The hardened runtime is for notarization, which needs a Developer ID. With
+  # an ad hoc signature it can stop the app loading its own frameworks.
+  hardenedRuntime: false
   # packwiz is built for a single architecture, so build on (and for) the Mac
   # you are packaging on. npm run build:mac provides it first.
   extraResources:
