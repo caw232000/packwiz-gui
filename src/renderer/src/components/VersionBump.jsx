@@ -75,7 +75,7 @@ export default function VersionBump({ onChanged }) {
               key={level}
               onClick={() => apply(level)}
               disabled={!preview(level)}
-              title={preview(level) ? `Bump to ${preview(level)}` : 'Version is not numeric'}
+              data-tip={preview(level) ? `Bump to ${preview(level)}` : 'Version is not numeric'}
               style={{
                 background: 'transparent',
                 border: '1px solid var(--border)',

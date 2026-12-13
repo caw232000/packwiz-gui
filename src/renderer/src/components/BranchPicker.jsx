@@ -114,7 +114,8 @@ export default function BranchPicker({ onSwitched, refreshKey = 0 }) {
           fontWeight: 700,
           maxWidth: '100%'
         }}
-        title="Switch branch"
+        data-tip="Switch branch"
+        data-tip-pos="below"
       >
         <GitBranch size={20} style={{ flexShrink: 0 }} />
         <span
@@ -274,7 +275,8 @@ export default function BranchPicker({ onSwitched, refreshKey = 0 }) {
                       })
                     }
                     disabled={busy}
-                    title={`Delete branch "${b.name}"`}
+                    data-tip={`Delete branch "${b.name}"`}
+                    aria-label={`Delete branch "${b.name}"`}
                     style={{
                       background: 'transparent',
                       border: 'none',

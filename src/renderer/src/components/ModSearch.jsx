@@ -594,7 +594,7 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
                     <div
                       style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
                       onClick={() => setPreview(hit)}
-                      title="See screenshots and the full description"
+                      data-tip="See screenshots and the full description"
                     >
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
                         <span style={{ fontWeight: 600 }}>{hit.title}</span>
@@ -630,7 +630,7 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
 
                     <button
                       onClick={() => setPreview(hit)}
-                      title="See screenshots and the full description"
+                      data-tip="See screenshots and the full description"
                       style={{
                         background: 'transparent',
                         border: 'none',
@@ -649,7 +649,7 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
 
                     <button
                       onClick={() => toggleExpand(hit)}
-                      title="Choose a specific version"
+                      data-tip="Choose a specific version"
                       style={{
                         background: 'transparent',
                         border: 'none',
@@ -916,7 +916,7 @@ export default function ModSearch({ kind = 'mod', installedSlugs, onAdded, onClo
                       return (
                         <label
                           key={d.projectId}
-                          title={
+                          data-tip={
                             !gateChoosable
                               ? undefined
                               : !isOptionalDependency(d)

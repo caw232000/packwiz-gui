@@ -297,7 +297,7 @@ export default function MergeBranch({ onChanged, refreshKey = 0 }) {
             className="btn btn-secondary"
             onClick={doPullRequest}
             disabled={!canAct || !prReady}
-            title={prReady ? undefined : 'Both branches must be pushed to GitHub first'}
+            data-tip={prReady ? undefined : 'Both branches must be pushed to GitHub first'}
           >
             {busy === 'pr' ? (
               <RefreshCw size={15} className="spin" />
