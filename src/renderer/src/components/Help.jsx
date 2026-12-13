@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import CodeBlock from './CodeBlock'
 import ShareCard from './ShareCard'
+import TrackerLinks from './TrackerLinks'
 import { renderMarkdown } from '../lib/markdown'
 import { ARTICLES, HELP_GROUPS, DEFAULT_ARTICLE, articleSections } from '../help'
 
@@ -40,6 +41,8 @@ export default function Help({ articleId, onNavigate }) {
             ))}
           </div>
         ))}
+        <div className="help-nav-group">More help</div>
+        <TrackerLinks className="tracker-links help-nav-links" />
       </nav>
 
       <article ref={topRef} className="card help-article">

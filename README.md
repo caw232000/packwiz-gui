@@ -89,16 +89,23 @@ source by the [Release workflow](.github/workflows/release.yml).
   welcome screen.
 - **Branches** - try a loadout on a `test` branch before everyone gets it, then
   merge it into `main` and push in one step, or open a pull request for review.
+- **Share card** - the link players install your pack from, with the Prism
+  Launcher and server commands ready to copy, and a check that the link
+  actually serves your pack.
+- **Built-in help** - a Help tab with short guides from first pack to sharing
+  it, and (i) buttons beside the trickier settings.
 
 ## Requirements
 
-- **Git**, on your `PATH`, for the GitHub features.
+- **Git**, on your `PATH`, for the GitHub features. On macOS, install Apple's
+  Command Line Tools with `xcode-select --install` if `git` is not already
+  there.
 - **An HTTPS GitHub remote and a token** for pushing, pulling and pull requests:
   a fine-grained personal access token with **Contents** and **Pull requests**
   set to **Read and write**. SSH remotes (`git@github.com:...`) are not
   supported by the in-app sign-in.
-- **packwiz** is bundled with the Windows release. Otherwise the app looks for
-  it in this order: a location you set in **Settings**, your modpack folder,
+- **packwiz** is bundled with the Windows and macOS releases. Otherwise the app
+  looks for it in this order: a location you set in **Settings**, your modpack folder,
   the app's install folder, the app's `resources` folder, the current working
   directory, then your `PATH`.
 
@@ -210,11 +217,27 @@ Security Policy sets `connect-src 'none'`, and every privileged action goes
 through a named IPC handler. packwiz runs through `execFile` with an argument
 array, never a shell, so mod URLs and file names cannot inject commands.
 
+## Help and feedback
+
+The project's page on the tracker is the place for everything after
+installing:
+
+- [Help pages](https://protracker.cwhit.net/p/packwiz-gui/docs) - how-tos,
+  alongside the guides in the app's Help tab.
+- [What's new](https://protracker.cwhit.net/p/packwiz-gui/changelog) - what
+  each release changed.
+- [Report a problem or suggest something](https://protracker.cwhit.net/p/packwiz-gui) -
+  see what is already reported or planned, and add to it. Submissions are
+  private until reviewed, so this is also the place for security problems.
+
+The app links to all three from its Help tab and Settings.
+
 ## Contributing
 
-Issues and pull requests are welcome. Before opening a pull request, run
-`npm run lint` and `npm test`. CI runs both, plus a build, on every pull
-request.
+Pull requests are welcome. For anything beyond a small fix, start with an item
+on the [tracker](https://protracker.cwhit.net/p/packwiz-gui) so the change can
+be agreed first. Before opening a pull request, run `npm run lint` and
+`npm test`. CI runs both, plus a build, on every pull request.
 
 ## AI assistance
 
@@ -223,7 +246,7 @@ the test suite and this documentation were written with
 assistance from an LLM agent, working under the maintainer's direction.
 Changes were tested in the running app, and CI runs the lint checks
 and test suite on every change - but if you spot something wrong,
-please open an issue.
+please [report it on the tracker](https://protracker.cwhit.net/p/packwiz-gui).
 
 ## License
 

@@ -11,7 +11,7 @@
     "url": "git+https://github.com/caw232000/packwiz-gui.git"
   },
   "bugs": {
-    "url": "https://github.com/caw232000/packwiz-gui/issues"
+    "url": "https://protracker.cwhit.net/p/packwiz-gui"
   },
   "main": "./out/main/index.js",
   "engines": {
