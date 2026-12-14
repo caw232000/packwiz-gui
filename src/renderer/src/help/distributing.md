@@ -4,7 +4,7 @@ The recommended way to play a packwiz pack is **packwiz-installer**. It runs eve
 
 ## Your pack's link
 
-packwiz-installer needs the address of your pack's `pack.toml` on GitHub. Your pack's link, and the commands below with it filled in, are here:
+packwiz-installer needs the address of your pack's `pack.toml` on GitHub. This is your pack's link, with the commands that use it:
 
 <!-- share-card -->
 

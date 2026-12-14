@@ -47,4 +47,4 @@ The app cannot change these after a pack is created. packwiz's command line can 
 
 ## Still stuck?
 
-Check the [help pages online](https://protracker.cwhit.net/p/packwiz-gui/docs), or [report the problem](https://protracker.cwhit.net/p/packwiz-gui) on the project's tracker. Say which version of PackWiz GUI you use (it is in **Settings**, under **About**) and what you were doing when it went wrong.
+[Report the problem](https://protracker.cwhit.net/p/packwiz-gui) on the project's tracker, where you can also see whether someone has already reported it. Say which version of PackWiz GUI you use (it is in **Settings**, under **About**) and what you were doing when it went wrong.

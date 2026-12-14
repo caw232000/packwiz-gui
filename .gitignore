@@ -12,8 +12,9 @@ coverage
 /packwiz
 /packwiz-licenses.txt
 
-# Local Claude Code settings.
-.claude/
+# Local Claude Code settings. Project skills are shared, so they are kept.
+.claude/*
+!.claude/skills/
 
 # Guard against a modpack being initialised in the project root by accident.
 /pack.toml
